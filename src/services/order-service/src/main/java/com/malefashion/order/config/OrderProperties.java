@@ -2,6 +2,7 @@ package com.malefashion.order.config;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -27,7 +28,9 @@ public record OrderProperties(
         @NotBlank String catalogBaseUrl,
         boolean mockScenarioEnabled,
         @NotNull @Valid Outbox outbox,
-        @NotNull @Valid Messaging messaging
+        @NotNull @Valid Messaging messaging,
+        @NotNull @Valid Scheduler scheduler,
+        @NotNull @Valid Retention retention
 ) {
 
     public record Saga(
@@ -76,5 +79,28 @@ public record OrderProperties(
                 @Min(1) long maxIntervalMs
         ) {
         }
+    }
+
+    /**
+     * Scheduler quét hạn chờ và dọn dữ liệu. {@code batch-size} giới hạn mỗi lần quét một loại hạn
+     * để transaction ngắn; scheduler tự lặp ngay nếu batch đầy nhưng tối đa 10 vòng liên tiếp.
+     */
+    public record Scheduler(
+            boolean enabled,
+            @NotNull @DurationMin(seconds = 1) Duration deadlineScanInterval,
+            @Min(1) @Max(500) int deadlineBatchSize,
+            @NotNull @DurationMin(seconds = 1) Duration unconfirmedAlertInterval,
+            boolean cleanupEnabled,
+            @NotNull @DurationMin(seconds = 1) Duration cleanupInterval
+    ) {
+    }
+
+    /**
+     * Thời gian giữ dữ liệu kỹ thuật đã xử lý xong. Đơn hàng và idempotency không có chính sách xóa.
+     */
+    public record Retention(
+            @NotNull @DurationMin(seconds = 1) Duration outboxPublished,
+            @NotNull @DurationMin(seconds = 1) Duration processedMessages
+    ) {
     }
 }

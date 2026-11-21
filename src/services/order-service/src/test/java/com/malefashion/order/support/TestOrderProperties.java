@@ -46,6 +46,14 @@ public final class TestOrderProperties {
                         "order-service",
                         new OrderProperties.Messaging.Listener(
                                 false, 1, "order-service.saga.events"),
-                        new OrderProperties.Messaging.Retry(3, 500, 2.0, 5000)));
+                        new OrderProperties.Messaging.Retry(3, 500, 2.0, 5000)),
+                new OrderProperties.Scheduler(
+                        false,
+                        Duration.ofSeconds(10),
+                        50,
+                        Duration.ofMinutes(5),
+                        false,
+                        Duration.ofHours(1)),
+                new OrderProperties.Retention(Duration.ofDays(7), Duration.ofDays(30)));
     }
 }

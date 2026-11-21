@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 public interface ProcessedMessageRepository extends JpaRepository<ProcessedMessage, ProcessedMessageId> {
@@ -22,4 +23,20 @@ public interface ProcessedMessageRepository extends JpaRepository<ProcessedMessa
     int insertIfAbsent(@Param("consumer") String consumer,
                        @Param("messageId") UUID messageId,
                        @Param("processedAt") Instant processedAt);
+
+    /**
+     * Xóa tối đa {@code limit} marker inbox cũ hơn cutoff. message_id lặp giữa các consumer được
+     * xóa cùng lúc; dedupe vẫn đúng vì mọi consumer xử lý cùng một event ở cùng thời điểm.
+     */
+    @Modifying
+    @Query(value = """
+            DELETE FROM processed_messages
+            WHERE message_id IN (
+                SELECT message_id FROM processed_messages
+                WHERE processed_at < :cutoff
+                ORDER BY processed_at
+                LIMIT :limit
+            )
+            """, nativeQuery = true)
+    int deleteProcessedBefore(@Param("cutoff") OffsetDateTime cutoff, @Param("limit") int limit);
 }

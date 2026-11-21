@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -12,9 +13,11 @@ import org.testcontainers.containers.PostgreSQLContainer;
 /**
  * Khởi động PostgreSQL 16 thật bằng Testcontainers và dọn dữ liệu trước mỗi test.
  * Base này không có RabbitMQ nên tắt listener, outbox publisher và Rabbit health indicator để
- * không có kết nối broker nào bị gọi.
+ * không có kết nối broker nào bị gọi. Scheduler và retention cũng bị tắt qua
+ * {@link OrderTestEnvironmentInitializer} để test không tự quét dữ liệu.
  */
 @SpringBootTest
+@ContextConfiguration(initializers = OrderTestEnvironmentInitializer.class)
 // Mỗi lớp test có context riêng để trạng thái DB không rò rỉ giữa các lớp.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public abstract class IntegrationTestBase {

@@ -15,12 +15,6 @@ import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationContextInitializer;
-import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.annotation.Import;
-import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.MapPropertySource;
-import org.springframework.core.env.PropertySource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -37,16 +31,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Map;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * RabbitMQ thật + definitions.json nạp qua Management API. Kế thừa PostgreSQL container của
  * {@link IntegrationTestBase}; initializer bật lại listener + outbox publisher vì lớp cha cố tình
  * tắt chúng cho test chỉ có DB.
  */
-@ContextConfiguration(initializers = MessagingIntegrationTestBase.MessagingIsolationInitializer.class)
+@ContextConfiguration(initializers = OrderTestEnvironmentInitializer.class)
 public abstract class MessagingIntegrationTestBase extends IntegrationTestBase {
 
     protected static final String CONTRACT_INSTANT_PATTERN =
@@ -93,6 +85,8 @@ public abstract class MessagingIntegrationTestBase extends IntegrationTestBase {
         purgeQueue(MessagingTopology.ORDER_SAGA_EVENTS_DLQ);
         purgeQueue(MessagingTopology.INVENTORY_COMMANDS_QUEUE);
         purgeQueue(MessagingTopology.INVENTORY_COMMANDS_DLQ);
+        purgeQueue(MessagingTopology.PAYMENT_COMMANDS_QUEUE);
+        purgeQueue(MessagingTopology.PAYMENT_COMMANDS_DLQ);
         purgeQueue(MessagingTopology.NOTIFICATION_EVENTS_QUEUE);
         purgeQueue(MessagingTopology.NOTIFICATION_EVENTS_DLQ);
     }
@@ -275,42 +269,4 @@ public abstract class MessagingIntegrationTestBase extends IntegrationTestBase {
         }
     }
 
-    /**
-     * Lớp cha đăng ký {@code auto-startup=false} / {@code publisher.enabled=false} bằng dynamic
-     * property chạy sau lớp con. Initializer chạy sau khi mọi dynamic property đã đăng ký; nếu
-     * context có {@code spring.rabbitmq.port} động (chỉ messaging test) thì bật lại hai công tắc.
-     */
-    static final class MessagingIsolationInitializer
-            implements ApplicationContextInitializer<ConfigurableApplicationContext> {
-
-        private static final String LISTENER_AUTO_STARTUP =
-                "order.messaging.listener.auto-startup";
-        private static final String OUTBOX_PUBLISHER_ENABLED =
-                "order.outbox.publisher.enabled";
-
-        @Override
-        public void initialize(ConfigurableApplicationContext context) {
-            ConfigurableEnvironment environment = context.getEnvironment();
-            boolean messagingTest = environment.getPropertySources().stream()
-                    .filter(MapPropertySource.class::isInstance)
-                    .map(MapPropertySource.class::cast)
-                    // DynamicValuesPropertySource lưu Supplier làm giá trị.
-                    .anyMatch(MessagingIsolationInitializer::containsDynamicRabbitPort);
-            if (!messagingTest) {
-                return;
-            }
-            environment.getPropertySources().addFirst(new MapPropertySource(
-                    "orderMessagingTestOverrides",
-                    Map.of(LISTENER_AUTO_STARTUP, "true", OUTBOX_PUBLISHER_ENABLED, "true")));
-        }
-
-        private static boolean containsDynamicRabbitPort(MapPropertySource source) {
-            Map<String, Object> values = source.getSource();
-            if (values == null) {
-                return false;
-            }
-            Object value = values.get("spring.rabbitmq.port");
-            return value instanceof Supplier<?>;
-        }
-    }
 }

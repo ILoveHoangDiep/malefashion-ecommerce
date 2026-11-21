@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -40,4 +41,56 @@ public interface OrderRepository extends JpaRepository<Order, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") UUID id);
+
+    /**
+     * Chỉ trả id để scheduler không giữ entity/collection; mỗi id được xử lý trong transaction riêng
+     * bởi {@code OrderDeadlineService}. Predicate khớp đúng partial index của V1/V2 nên Postgres
+     * quét được index theo thứ tự hạn chờ.
+     */
+    @Query("""
+            select o.id from Order o
+            where o.status = com.malefashion.order.domain.model.OrderStatus.PENDING
+              and o.sagaStep in (com.malefashion.order.domain.model.SagaStep.AWAITING_RESERVATION,
+                                 com.malefashion.order.domain.model.SagaStep.AWAITING_PAYMENT)
+              and o.sagaDeadlineAt <= :now
+            order by o.sagaDeadlineAt, o.id
+            """)
+    List<UUID> findOverdueSagaDeadlineIds(@Param("now") Instant now, Pageable pageable);
+
+    @Query("""
+            select o.id from Order o
+            where o.sagaStep = com.malefashion.order.domain.model.SagaStep.AWAITING_RELEASE
+              and o.compensationDeadlineAt <= :now
+            order by o.compensationDeadlineAt, o.id
+            """)
+    List<UUID> findOverdueCompensationDeadlineIds(@Param("now") Instant now, Pageable pageable);
+
+    @Query("""
+            select o.id from Order o
+            where o.refundState = com.malefashion.order.domain.model.RefundState.REQUESTED
+              and o.refundDeadlineAt <= :now
+            order by o.refundDeadlineAt, o.id
+            """)
+    List<UUID> findOverdueRefundDeadlineIds(@Param("now") Instant now, Pageable pageable);
+
+    @Query("""
+            select o.id from Order o
+            where o.sagaStep = com.malefashion.order.domain.model.SagaStep.AWAITING_COMMIT
+              and o.commitDeadlineAt <= :now
+            order by o.commitDeadlineAt, o.id
+            """)
+    List<UUID> findOverdueCommitDeadlineIds(@Param("now") Instant now, Pageable pageable);
+
+    @Query("select count(o) from Order o where o.commitUnconfirmed = true")
+    long countCommitUnconfirmed();
+
+    @Query("select min(o.updatedAt) from Order o where o.commitUnconfirmed = true")
+    Instant findOldestCommitUnconfirmedAt();
+
+    @Query("""
+            select o.id from Order o
+            where o.commitUnconfirmed = true
+            order by o.updatedAt, o.id
+            """)
+    List<UUID> findCommitUnconfirmedIds(Pageable pageable);
 }

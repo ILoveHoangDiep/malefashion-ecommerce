@@ -67,6 +67,18 @@ order:
     publisher:
       # Mặc định bật scheduler; test chỉ có PostgreSQL tắt để không gọi broker thật.
       enabled: ${ORDER_OUTBOX_PUBLISHER_ENABLED:true}
+  scheduler:
+    # Mặc định bật; test chỉ có PostgreSQL tắt để không quét dữ liệu của test.
+    enabled: ${ORDER_SCHEDULER_ENABLED:true}
+    deadline-scan-interval: ${ORDER_DEADLINE_SCAN_INTERVAL:PT10S}
+    deadline-batch-size: ${ORDER_DEADLINE_BATCH_SIZE:50}
+    unconfirmed-alert-interval: ${ORDER_UNCONFIRMED_ALERT_INTERVAL:PT5M}
+    cleanup-enabled: ${ORDER_CLEANUP_ENABLED:true}
+    cleanup-interval: ${ORDER_CLEANUP_INTERVAL:PT1H}
+  retention:
+    # Chỉ xóa dòng outbox đã publish (SENT) và marker inbox đã xử lý; không xóa đơn/idempotency.
+    outbox-published: ${ORDER_RETENTION_OUTBOX_PUBLISHED:P7D}
+    processed-messages: ${ORDER_RETENTION_PROCESSED_MESSAGES:P30D}
   messaging:
     consumer-name: ${ORDER_MESSAGING_CONSUMER_NAME:order-service}
     listener:

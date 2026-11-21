@@ -50,6 +50,18 @@ class OrderPropertiesValidationTest {
                     assertThat(properties.messaging().listener().concurrency()).isEqualTo(1);
                     assertThat(properties.messaging().listener().queue())
                             .isEqualTo("order-service.saga.events");
+                    assertThat(properties.scheduler().enabled()).isTrue();
+                    assertThat(properties.scheduler().deadlineScanInterval())
+                            .isEqualTo(Duration.ofSeconds(10));
+                    assertThat(properties.scheduler().deadlineBatchSize()).isEqualTo(50);
+                    assertThat(properties.scheduler().unconfirmedAlertInterval())
+                            .isEqualTo(Duration.ofMinutes(5));
+                    assertThat(properties.scheduler().cleanupInterval())
+                            .isEqualTo(Duration.ofHours(1));
+                    assertThat(properties.retention().outboxPublished())
+                            .isEqualTo(Duration.ofDays(7));
+                    assertThat(properties.retention().processedMessages())
+                            .isEqualTo(Duration.ofDays(30));
                 });
     }
 
@@ -84,7 +96,14 @@ class OrderPropertiesValidationTest {
                 Arguments.of("order.messaging.consumer-name", " "),
                 Arguments.of("order.messaging.listener.concurrency", "0"),
                 Arguments.of("order.messaging.listener.queue", " "),
-                Arguments.of("order.messaging.retry.max-attempts", "0"));
+                Arguments.of("order.messaging.retry.max-attempts", "0"),
+                Arguments.of("order.scheduler.deadline-scan-interval", "PT0S"),
+                Arguments.of("order.scheduler.deadline-batch-size", "0"),
+                Arguments.of("order.scheduler.deadline-batch-size", "501"),
+                Arguments.of("order.scheduler.unconfirmed-alert-interval", "PT0S"),
+                Arguments.of("order.scheduler.cleanup-interval", "PT0S"),
+                Arguments.of("order.retention.outbox-published", "PT0S"),
+                Arguments.of("order.retention.processed-messages", "PT0S"));
     }
 
     private static String[] propertiesWith(String overrideKey, String overrideValue) {
@@ -116,6 +135,14 @@ class OrderPropertiesValidationTest {
         properties.put("order.messaging.retry.initial-interval-ms", "500");
         properties.put("order.messaging.retry.multiplier", "2.0");
         properties.put("order.messaging.retry.max-interval-ms", "5000");
+        properties.put("order.scheduler.enabled", "true");
+        properties.put("order.scheduler.deadline-scan-interval", "PT10S");
+        properties.put("order.scheduler.deadline-batch-size", "50");
+        properties.put("order.scheduler.unconfirmed-alert-interval", "PT5M");
+        properties.put("order.scheduler.cleanup-enabled", "true");
+        properties.put("order.scheduler.cleanup-interval", "PT1H");
+        properties.put("order.retention.outbox-published", "P7D");
+        properties.put("order.retention.processed-messages", "P30D");
         if (overrideKey != null) {
             properties.put(overrideKey, overrideValue);
         }

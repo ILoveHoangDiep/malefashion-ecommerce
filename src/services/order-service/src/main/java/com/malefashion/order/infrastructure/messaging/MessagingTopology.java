@@ -14,6 +14,8 @@ public final class MessagingTopology {
 
     public static final String INVENTORY_COMMANDS_QUEUE = "inventory-service.commands";
     public static final String INVENTORY_COMMANDS_DLQ = "inventory-service.commands.dlq";
+    public static final String PAYMENT_COMMANDS_QUEUE = "payment-service.commands";
+    public static final String PAYMENT_COMMANDS_DLQ = "payment-service.commands.dlq";
     public static final String NOTIFICATION_EVENTS_QUEUE = "notification-service.events";
     public static final String NOTIFICATION_EVENTS_DLQ = "notification-service.events.dlq";
 
