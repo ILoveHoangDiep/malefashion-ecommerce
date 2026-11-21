@@ -41,6 +41,11 @@ public abstract class IntegrationTestBase {
         registry.add("order.outbox.publisher.enabled", () -> "false");
         registry.add("management.health.rabbit.enabled", () -> "false");
         registry.add("order.internal-api-key", () -> "test-internal-api-key");
+        // application.yml yêu cầu RABBITMQ_HOST/USER/PASSWORD; test chỉ Postgres vẫn bind
+        // RabbitProperties nên cần giá trị giả, không có kết nối nào được mở.
+        registry.add("spring.rabbitmq.host", () -> "localhost");
+        registry.add("spring.rabbitmq.username", () -> "guest");
+        registry.add("spring.rabbitmq.password", () -> "guest");
     }
 
     @Autowired

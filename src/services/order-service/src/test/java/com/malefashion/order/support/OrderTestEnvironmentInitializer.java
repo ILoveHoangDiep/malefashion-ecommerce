@@ -32,6 +32,23 @@ public final class OrderTestEnvironmentInitializer
         ConfigurableEnvironment environment = context.getEnvironment();
         Map<String, Object> overrides = new LinkedHashMap<>();
 
+        // application.yml không còn default cho URL cart/catalog. Test không phải web không có
+        // WireMock nên cần giá trị giả; test web đã có WireMock nên giữ nguyên giá trị đã đăng ký.
+        putFallback(environment, overrides, "order.cart-base-url", "http://127.0.0.1:1");
+        putFallback(environment, overrides, "order.catalog-base-url", "http://127.0.0.1:1");
+
+        // RequiredEnvironmentConfiguration resolve trực tiếp tên biến môi trường lúc khởi động.
+        // Test dùng datasource/RabbitMQ do Testcontainers cấp qua property Spring, nên các tên gốc
+        // chỉ cần tồn tại; giá trị dưới đây không mở kết nối nào.
+        putFallback(environment, overrides, "POSTGRES_HOST", "localhost");
+        putFallback(environment, overrides, "POSTGRES_PASSWORD", "postgrespassword");
+        putFallback(environment, overrides, "RABBITMQ_HOST", "localhost");
+        putFallback(environment, overrides, "RABBITMQ_USER", "guest");
+        putFallback(environment, overrides, "RABBITMQ_PASSWORD", "guest");
+        putFallback(environment, overrides, "ORDER_INTERNAL_API_KEY", "test-internal-api-key");
+        putFallback(environment, overrides, "ORDER_CART_BASE_URL", "http://127.0.0.1:1");
+        putFallback(environment, overrides, "ORDER_CATALOG_BASE_URL", "http://127.0.0.1:1");
+
         if (!"true".equals(environment.getProperty("order.test.scheduler-enabled"))) {
             overrides.put("order.scheduler.enabled", "false");
             overrides.put("order.scheduler.cleanup-enabled", "false");
@@ -48,6 +65,23 @@ public final class OrderTestEnvironmentInitializer
         if (!overrides.isEmpty()) {
             environment.getPropertySources().addFirst(
                     new MapPropertySource("orderTestOverrides", overrides));
+        }
+    }
+
+    /**
+     * Placeholder chưa có giá trị làm {@code getProperty} ném IllegalArgumentException; khi đó mới
+     * thêm fallback để không ghi đè property đã được test đăng ký (WireMock).
+     */
+    private static void putFallback(ConfigurableEnvironment environment,
+                                    Map<String, Object> overrides,
+                                    String key,
+                                    String value) {
+        try {
+            if (environment.getProperty(key) == null) {
+                overrides.put(key, value);
+            }
+        } catch (IllegalArgumentException unresolvedPlaceholder) {
+            overrides.put(key, value);
         }
     }
 

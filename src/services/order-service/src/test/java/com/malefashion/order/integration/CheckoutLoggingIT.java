@@ -36,6 +36,8 @@ class CheckoutLoggingIT extends WebIntegrationTestBase {
             List<String> lines = logs.lines();
             assertThat(lines).as("log phải bắt được request (userId/traceId)")
                     .anyMatch(line -> line.contains(OrderFixtures.USER_ID.toString()));
+            assertThat(lines).as("log phải mang traceId từ X-Trace-Id qua MDC")
+                    .anyMatch(line -> line.contains(HttpTestSupport.TRACE_ID));
             assertThat(lines)
                     .noneMatch(line -> line.contains(OrderFixtures.USER_EMAIL));
             assertThat(lines)

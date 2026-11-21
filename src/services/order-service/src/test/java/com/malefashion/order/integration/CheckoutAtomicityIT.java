@@ -39,6 +39,12 @@ class CheckoutAtomicityIT extends WebIntegrationTestBase {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
         assertThat(errorCode(response)).isEqualTo("INTERNAL_ERROR");
+        // Lỗi 500 chỉ log ở server; body không được lộ message nội bộ hay stack trace.
+        assertThat(response.getBody())
+                .doesNotContain("simulated outbox outage")
+                .doesNotContain("DataAccessResourceFailureException")
+                .doesNotContain("stackTrace")
+                .doesNotContain("\tat ");
         assertThat(count("orders")).isZero();
         assertThat(count("order_items")).isZero();
         assertThat(count("checkout_idempotency")).isZero();

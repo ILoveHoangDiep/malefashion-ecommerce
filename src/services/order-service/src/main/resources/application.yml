@@ -1,14 +1,21 @@
 server:
   port: ${ORDER_SERVICE_PORT:8084}
+  # Cho phép request đang xử lý hoàn tất trước khi context đóng.
+  shutdown: graceful
 
 spring:
   application:
     name: order-service
 
+  lifecycle:
+    # Thời gian tối đa cho từng phase shutdown (web server, listener, scheduler, datasource).
+    timeout-per-shutdown-phase: ${ORDER_SHUTDOWN_TIMEOUT:30s}
+
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${ORDER_DB_NAME:order_db}
+    # POSTGRES_HOST và POSTGRES_PASSWORD không có default: thiếu biến thì service không khởi động.
+    url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT:5432}/${ORDER_DB_NAME:order_db}
     username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASSWORD:postgrespassword}
+    password: ${POSTGRES_PASSWORD}
 
   jpa:
     open-in-view: false
@@ -24,10 +31,11 @@ spring:
     locations: classpath:db/migration
 
   rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
+    # Không có default cho host/user/password: thiếu biến thì service không khởi động.
+    host: ${RABBITMQ_HOST}
     port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASSWORD:guest}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASSWORD}
     virtual-host: ${RABBITMQ_VHOST:/}
     publisher-confirm-type: correlated
     publisher-returns: true
@@ -40,6 +48,13 @@ spring:
       fail-on-unknown-properties: false
     serialization:
       write-dates-as-timestamps: false
+
+  task:
+    scheduling:
+      shutdown:
+        # Chờ lượt quét hạn chờ / dọn dữ liệu đang chạy xong; lượt chưa chạy để lại cho lần khởi động sau.
+        await-termination: true
+        await-termination-period: ${ORDER_SHUTDOWN_TIMEOUT:30s}
 
 order:
   saga:
@@ -55,10 +70,10 @@ order:
     refund-retry-backoff-multiplier: ${ORDER_REFUND_RETRY_BACKOFF_MULTIPLIER:2.0}
   shipping-fee: ${ORDER_SHIPPING_FEE:30000.00}
   timeout-scan-interval-ms: ${ORDER_TIMEOUT_SCAN_INTERVAL_MS:5000}
-  # Không có default: service chỉ khởi động khi biến môi trường ORDER_INTERNAL_API_KEY được cấu hình.
+  # Ba biến dưới đây không có default: thiếu biến thì service không khởi động.
   internal-api-key: ${ORDER_INTERNAL_API_KEY}
-  cart-base-url: ${ORDER_CART_BASE_URL:http://cart-coupon-service:8083}
-  catalog-base-url: ${ORDER_CATALOG_BASE_URL:http://catalog-service:8082}
+  cart-base-url: ${ORDER_CART_BASE_URL}
+  catalog-base-url: ${ORDER_CATALOG_BASE_URL}
   mock-scenario-enabled: ${ORDER_MOCK_SCENARIO_ENABLED:false}
   outbox:
     publish-interval-ms: ${ORDER_OUTBOX_PUBLISH_INTERVAL_MS:500}
@@ -97,7 +112,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # Chỉ health/info; không mở env, beans, heapdump... trên cổng dịch vụ.
+        include: health,info
   endpoint:
     health:
       probes:
