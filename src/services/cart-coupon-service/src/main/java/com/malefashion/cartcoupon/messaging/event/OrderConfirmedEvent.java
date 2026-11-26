@@ -1,14 +1,15 @@
 package com.malefashion.cartcoupon.messaging.event;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.malefashion.cartcoupon.dto.MoneyDto;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Event published by order-service khi đơn hàng được xác nhận.
- * Routing key: order.confirmed
+ * Event published by order-service khi đơn hàng được xác nhận hoặc hủy.
+ * Routing key: order.confirmed / order.cancelled
  * Exchange   : malefashion.events (topic)
  * Queue      : cart-coupon-service.events
  */
@@ -28,10 +29,12 @@ public record OrderConfirmedEvent(
             UUID userId,
             String userEmail,
             String customerName,
-            String couponCode,       // nullable
+            String couponCode,       // optional / nullable
             List<OrderItem> items,
-            String totalAmount,
-            Instant confirmedAt
+            MoneyDto totalAmount,
+            Instant confirmedAt,
+            String reason,           // có ở order.cancelled
+            Instant cancelledAt      // có ở order.cancelled
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -39,7 +42,9 @@ public record OrderConfirmedEvent(
             UUID variantId,
             String sku,
             String productName,
+            String size,
+            String color,
             int quantity,
-            String unitPrice
+            MoneyDto lineTotal
     ) {}
 }

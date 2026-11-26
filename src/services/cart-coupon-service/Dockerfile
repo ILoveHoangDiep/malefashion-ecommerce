@@ -1,8 +1,27 @@
-FROM eclipse-temurin:17-jre-alpine
+# syntax=docker/dockerfile:1
+
+# Build stage: cache Maven dependencies before compiling application source.
+FROM maven:3.9-eclipse-temurin-17-alpine AS build
+WORKDIR /workspace
+
+COPY pom.xml ./
+RUN mvn -B -q -DskipTests dependency:go-offline
+
+COPY src ./src
+RUN mvn -B -DskipTests package && mv target/cart-coupon-service-*.jar /workspace/app.jar
+
+# Runtime stage: Alpine JRE 17 headless, non-root user, container-aware heap.
+FROM eclipse-temurin:17-jre-alpine AS runtime
+
+RUN addgroup -S app && adduser -S app -G app
 WORKDIR /app
-ARG JAR_FILE=target/*.jar
-COPY ${JAR_FILE} app.jar
+
+COPY --from=build --chown=app:app /workspace/app.jar /app/app.jar
+
+USER app
 EXPOSE 8083
-HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
-  CMD wget --quiet --tries=1 --spider http://localhost:8083/actuator/health || exit 1
-ENTRYPOINT ["java", "-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:8083/actuator/health | grep -q '"status":"UP"' || exit 1
+
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-Djava.security.egd=file:/dev/./urandom", "-jar", "/app/app.jar"]

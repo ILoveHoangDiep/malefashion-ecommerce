@@ -8,8 +8,9 @@ import {
   updateCartItemQuantity,
   removeCartItem,
   applyCartCoupon,
+  removeCartCoupon,
+  getActiveUserId,
   CartResponse,
-  DEMO_USER_ID,
 } from "@/lib/api-client";
 import { formatVND } from "@/lib/utils";
 
@@ -22,9 +23,11 @@ export default function CartPage() {
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
 
-  const loadCart = async () => {
+  const [userId, setUserId] = useState<string>("");
+
+  const loadCart = async (uid: string) => {
     try {
-      const data = await fetchCart(DEMO_USER_ID);
+      const data = await fetchCart(uid);
       setCart(data);
     } catch (e) {
       console.error(e);
@@ -34,13 +37,15 @@ export default function CartPage() {
   };
 
   useEffect(() => {
-    loadCart();
+    const uid = getActiveUserId();
+    setUserId(uid);
+    loadCart(uid);
   }, []);
 
   const handleUpdateQuantity = async (variantId: string, newQty: number) => {
     setActionLoading(true);
     try {
-      const updated = await updateCartItemQuantity(DEMO_USER_ID, variantId, newQty);
+      const updated = await updateCartItemQuantity(userId || getActiveUserId(), variantId, newQty);
       setCart(updated);
     } catch (err: any) {
       alert(err.message || "Lỗi khi cập nhật số lượng");
@@ -52,7 +57,7 @@ export default function CartPage() {
   const handleRemove = async (variantId: string) => {
     setActionLoading(true);
     try {
-      const updated = await removeCartItem(DEMO_USER_ID, variantId);
+      const updated = await removeCartItem(userId || getActiveUserId(), variantId);
       setCart(updated);
     } catch (err: any) {
       alert(err.message || "Lỗi khi xóa sản phẩm");
@@ -69,11 +74,24 @@ export default function CartPage() {
     setActionLoading(true);
 
     try {
-      const updated = await applyCartCoupon(DEMO_USER_ID, couponCode.trim());
+      const updated = await applyCartCoupon(userId || getActiveUserId(), couponCode.trim());
       setCart(updated);
       setCouponCode("");
     } catch (err: any) {
       setCouponError(err.message || "Mã coupon không hợp lệ");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleRemoveCoupon = async () => {
+    setCouponError(null);
+    setActionLoading(true);
+    try {
+      const updated = await removeCartCoupon(userId || getActiveUserId());
+      setCart(updated);
+    } catch (err: any) {
+      setCouponError(err.message || "Không thể gỡ mã giảm giá");
     } finally {
       setActionLoading(false);
     }
@@ -206,9 +224,17 @@ export default function CartPage() {
               </div>
 
               {discount > 0 && (
-                <div className="flex justify-between text-emerald-600 font-medium">
+                <div className="flex justify-between items-center text-emerald-600 font-medium">
                   <span className="flex items-center gap-1">
                     <Tag className="w-3.5 h-3.5" /> Mã giảm giá ({cart?.coupon?.code})
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={handleRemoveCoupon}
+                      className="ml-1 text-[11px] text-red-500 hover:underline"
+                    >
+                      (Gỡ)
+                    </button>
                   </span>
                   <span>-{formatVND(discount)}</span>
                 </div>
