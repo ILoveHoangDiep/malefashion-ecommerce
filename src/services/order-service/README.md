@@ -82,7 +82,7 @@ flowchart LR
 | Timeout reservation/payment | quá `sagaDeadlineAt` | hủy hoặc chuyển AWAITING_RELEASE | `order.cancelled` hoặc release |
 | Timeout release | quá compensation deadline | CANCELLED, DONE | `order.cancelled` + log `STOCK_RELEASE_TIMEOUT` |
 | Timeout commit | quá commit deadline, còn lượt | gửi lại **cùng** `commit_command_event_id` | backoff ×2 |
-| Hết lượt commit | quá `commitMaxRetries` | giữ PENDING, `commit_unconfirmed=true` | log `COMMIT_RETRY_EXHAUSTED` |
+| Hết lượt commit | quá `commitMaxRetries` | `FAILED`, `saga_step=DONE`, `commit_unconfirmed=true`, không phát `order.cancelled`; `stock-committed` muộn thì về `CONFIRMED` | log `COMMIT_RETRY_EXHAUSTED` |
 | Commit đến muộn | `commit_unconfirmed` + FAILED | CONFIRMED | `order.confirmed` + log `COMMIT_CONFIRMED_AFTER_DEADLINE` |
 | Hết lượt refund | quá `refundMaxRetries` | `refund_state=REFUND_FAILED`; nếu đang AWAITING_REFUND thì FAILED | log `REFUND_RETRY_EXHAUSTED` |
 | Payment đến muộn sau timeout | đơn đã hủy do SAGA_TIMEOUT hoặc đang chờ release | giữ nguyên, `refund_state=REQUESTED` | gửi `payment.refund-payment` |
