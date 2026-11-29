@@ -1,0 +1,12 @@
+target/
+.git/
+.gitignore
+.idea/
+.vscode/
+*.iml
+*.log
+README.md
+Dockerfile
+.dockerignore
+# Local-only smoke test tooling is not needed inside the image.
+scripts/

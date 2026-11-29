@@ -8,14 +8,12 @@ using NotificationService.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Đăng ký PostgreSQL EF Core (notification_db)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
     ?? "Host=malefashion-postgres;Port=5432;Database=notification_db;Username=postgres;Password=postgres";
 
 builder.Services.AddDbContext<NotificationDbContext>(options =>
     options.UseNpgsql(connectionString));
 
-// 2. Cấu hình JWT Authentication (đồng bộ Secret Key và hỗ trợ query string cho SignalR)
 var jwtSettings = builder.Configuration.GetSection("JwtSettings");
 var secret = jwtSettings["Secret"] ?? "MalefashionSecretKeyMustBeVeryLongAndSecure2026!";
 var key = Encoding.UTF8.GetBytes(secret);
@@ -36,7 +34,6 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ClockSkew = TimeSpan.Zero
         };
 
-        // Trích xuất JWT từ query string ?access_token=... khi client mở kết nối WebSocket SignalR
         options.Events = new JwtBearerEvents
         {
             OnMessageReceived = context =>
@@ -56,7 +53,6 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization();
 
-// 3. Cấu hình CORS cho phép Frontend kết nối SignalR kèm thông tin xác thực
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
@@ -68,14 +64,13 @@ builder.Services.AddCors(options =>
     });
 });
 
-// 4. Đăng ký SignalR, Controllers và RabbitMQ Background Consumer
 builder.Services.AddSignalR();
 builder.Services.AddControllers();
+builder.Services.AddHealthChecks();
 builder.Services.AddHostedService<OrderEventsConsumer>();
 
 var app = builder.Build();
 
-// Tự động chạy EF Core Migration tạo bảng notifications khi container khởi động
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<NotificationDbContext>();
@@ -87,6 +82,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/healthz");
 app.MapHub<NotificationHub>("/hubs/notification");
 
 app.Run();

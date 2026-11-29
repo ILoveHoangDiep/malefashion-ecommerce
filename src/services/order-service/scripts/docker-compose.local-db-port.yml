@@ -1,0 +1,18 @@
+# Local-only compose override for order-service.
+#
+# The shared stack (deploy/docker-compose/docker-compose.infra.yml) already creates order_db via
+# POSTGRES_MULTIPLE_DATABASES. Some Windows machines run a native PostgreSQL on host port 5432,
+# so this override publishes the shared container on 15432 instead. It does not create a second
+# database container and does not rename volumes.
+#
+# Usage (from the repository root):
+#   docker compose -f deploy/docker-compose/docker-compose.infra.yml \
+#                  -f src/services/order-service/scripts/docker-compose.local-db-port.yml \
+#                  up -d postgres rabbitmq
+# Then run the service with POSTGRES_PORT=15432.
+#
+# Port 15432 is also used by inventory-service's override: do not run both overrides at once.
+services:
+  postgres:
+    ports: !override
+      - "15432:5432"
