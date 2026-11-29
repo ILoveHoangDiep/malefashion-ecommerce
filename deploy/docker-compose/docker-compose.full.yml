@@ -68,6 +68,35 @@ services:
       redis:
         condition: service_started
 
+  order-service:
+    build:
+      context: ../../src/services/order-service
+      dockerfile: Dockerfile
+    image: malefashion-order-service:latest
+    container_name: malefashion-order-service
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
+    environment:
+      ORDER_SERVICE_PORT: 8084
+      ORDER_DB_NAME: order_db
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: guest
+      RABBITMQ_PASSWORD: guest
+      ORDER_INTERNAL_API_KEY: malefashion-internal-api-key-2026
+      ORDER_CART_BASE_URL: http://malefashion-cart-coupon-service:8083
+      ORDER_CATALOG_BASE_URL: http://malefashion-catalog-service:8082
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   inventory-service:
     build:
       context: ../../src/services/inventory-service
@@ -94,7 +123,7 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
-        condition: service_started
+        condition: service_healthy
 
   payment-service:
     build:
@@ -120,31 +149,7 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
-        condition: service_started
-
-  order-service:
-    build:
-      context: ../../src/services/order-service
-      dockerfile: Dockerfile
-    image: malefashion-order-service:latest
-    container_name: malefashion-order-service
-    restart: unless-stopped
-    environment:
-      SERVER_PORT: 8080
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/order_db
-      SPRING_DATASOURCE_USERNAME: postgres
-      SPRING_DATASOURCE_PASSWORD: postgrespassword
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_PORT: 6379
-      SPRING_RABBITMQ_HOST: rabbitmq
-      SPRING_RABBITMQ_PORT: 5672
-      SPRING_RABBITMQ_USERNAME: guest
-      SPRING_RABBITMQ_PASSWORD: guest
-    depends_on:
-      postgres:
         condition: service_healthy
-      rabbitmq:
-        condition: service_started
 
   notification-service:
     build:
@@ -168,7 +173,7 @@ services:
       postgres:
         condition: service_healthy
       rabbitmq:
-        condition: service_started
+        condition: service_healthy
 
   # ==========================================
   # 2. API GATEWAY & STOREFRONT
