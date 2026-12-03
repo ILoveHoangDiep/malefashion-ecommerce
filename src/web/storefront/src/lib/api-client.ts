@@ -136,6 +136,35 @@ function getCartBase(): string {
   );
 }
 
+function getInventoryBase(): string {
+  if (typeof window === "undefined") {
+    return (
+      process.env.INTERNAL_INVENTORY_URL ||
+      process.env.INTERNAL_GATEWAY_URL ||
+      "http://localhost:8085"
+    );
+  }
+  return (
+    process.env.NEXT_PUBLIC_INVENTORY_URL ||
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8085"
+  );
+}
+
+export function getNotificationBase(): string {
+  return (
+    process.env.NEXT_PUBLIC_NOTIFICATION_URL ||
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8080"
+  );
+}
+
+export function getNotificationHubUrl(): string {
+  return `${getNotificationBase().replace(/\/$/, "")}/hubs/notification`;
+}
+
 // Fallback demo user ID
 export const DEMO_USER_ID = "9a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
@@ -160,6 +189,10 @@ export function getStoredAuth(): AuthSession | null {
   }
 }
 
+export const AUTH_CHANGED_EVENT = "malefashion:auth-changed";
+export const LOCAL_NOTIFICATION_EVENT = "malefashion:local-notification";
+export const SIGNALR_ORDER_EVENT = "malefashion:signalr-order-event";
+
 export function setStoredAuth(session: AuthSession | null): void {
   if (typeof window === "undefined") return;
   if (!session) {
@@ -167,6 +200,7 @@ export function setStoredAuth(session: AuthSession | null): void {
   } else {
     window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
   }
+  window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: session }));
 }
 
 export function getActiveUserId(): string {
@@ -225,6 +259,32 @@ export async function loginUser(
     refreshToken: data.refreshToken,
     userId: data.userId || data.id,
     fullName: data.fullName || email,
+    email: data.email || email,
+    role: data.role || "Customer",
+  };
+  setStoredAuth(session);
+  return session;
+}
+
+export async function registerUser(
+  fullName: string,
+  email: string,
+  password: string
+): Promise<AuthSession> {
+  const res = await fetch(`${getGatewayBase()}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fullName, email, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.detail || "Đăng ký tài khoản thất bại");
+  }
+  const session: AuthSession = {
+    accessToken: data.accessToken,
+    refreshToken: data.refreshToken,
+    userId: data.userId || data.id,
+    fullName: data.fullName || fullName,
     email: data.email || email,
     role: data.role || "Customer",
   };
@@ -642,4 +702,142 @@ export async function fetchOrderById(
     );
   }
   return await res.json();
+}
+
+// ── Inventory Public Read API (inventory-api.yaml) ────────────────────────────
+
+export interface StockSummary {
+  variantId: string;
+  sku: string;
+  availableQuantity: number;
+  inStock: boolean;
+  updatedAt?: string;
+}
+
+export interface StockBatchResponse {
+  items: StockSummary[];
+  missingIds: string[];
+}
+
+export async function fetchVariantStock(
+  variantId: string
+): Promise<StockSummary | null> {
+  try {
+    const res = await fetch(
+      `${getInventoryBase()}/api/v1/inventory/variants/${variantId}`,
+      { cache: "no-store" }
+    );
+    if (res.ok) return await res.json();
+  } catch {
+    // inventory-service unavailable in standalone frontend mode
+  }
+  return null;
+}
+
+export async function fetchVariantsStockBatch(
+  variantIds: string[]
+): Promise<Record<string, StockSummary>> {
+  const uniqueIds = Array.from(new Set(variantIds.filter(Boolean))).slice(0, 50);
+  if (uniqueIds.length === 0) return {};
+
+  try {
+    const url = new URL(`${getInventoryBase()}/api/v1/inventory/variants`);
+    url.searchParams.set("ids", uniqueIds.join(","));
+    const res = await fetch(url.toString(), { cache: "no-store" });
+    if (res.ok) {
+      const data: StockBatchResponse = await res.json();
+      const map: Record<string, StockSummary> = {};
+      for (const item of data.items || []) {
+        map[item.variantId] = item;
+      }
+      return map;
+    }
+  } catch {
+    // inventory-service unavailable in standalone preview; return empty map
+  }
+  return {};
+}
+
+// ── Realtime Notifications API (notification-service) ─────────────────────────
+
+export interface NotificationItem {
+  id: string;
+  orderId: string;
+  type: "order-confirmed" | "order-cancelled" | "order-created" | string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export function normalizeNotificationPayload(
+  raw: Record<string, unknown>
+): NotificationItem {
+  return {
+    id: String(raw.id ?? raw.Id ?? generateIdempotencyKey()),
+    orderId: String(raw.orderId ?? raw.OrderId ?? ""),
+    type: String(raw.type ?? raw.Type ?? "order-updated"),
+    title: String(raw.title ?? raw.Title ?? "Thông báo đơn hàng"),
+    message: String(raw.message ?? raw.Message ?? ""),
+    isRead: Boolean(raw.isRead ?? raw.IsRead ?? false),
+    createdAt: String(
+      raw.createdAt ?? raw.CreatedAt ?? new Date().toISOString()
+    ),
+  };
+}
+
+export async function fetchMyNotifications(): Promise<NotificationItem[]> {
+  const session = getStoredAuth();
+  if (!session?.accessToken) return [];
+
+  try {
+    const res = await fetch(`${getNotificationBase()}/api/notifications`, {
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+      },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const list = await res.json();
+      if (Array.isArray(list)) {
+        return list.map((item) =>
+          normalizeNotificationPayload(item as Record<string, unknown>)
+        );
+      }
+    }
+  } catch {
+    // ignore if notification-service is offline
+  }
+  return [];
+}
+
+export async function markNotificationAsRead(id: string): Promise<void> {
+  const session = getStoredAuth();
+  if (!session?.accessToken) return;
+
+  try {
+    await fetch(`${getNotificationBase()}/api/notifications/${id}/read`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+      },
+    });
+  } catch {
+    // ignore transient error
+  }
+}
+
+export function emitLocalOrderNotification(
+  partial: Omit<NotificationItem, "id" | "isRead" | "createdAt">
+): void {
+  if (typeof window === "undefined") return;
+  const item: NotificationItem = {
+    id: generateIdempotencyKey(),
+    isRead: false,
+    createdAt: new Date().toISOString(),
+    ...partial,
+  };
+  window.dispatchEvent(
+    new CustomEvent<NotificationItem>(LOCAL_NOTIFICATION_EVENT, { detail: item })
+  );
 }

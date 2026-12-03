@@ -4,13 +4,16 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   DEMO_USER_ID,
+  SIGNALR_ORDER_EVENT,
   fetchCart,
   fetchAvailableCoupons,
+  fetchVariantsStockBatch,
   applyCartCoupon,
   removeCartCoupon,
   validateCart,
   checkoutOrder,
   fetchOrderById,
+  emitLocalOrderNotification,
   generateIdempotencyKey,
   getActiveUserId,
   getStoredAuth,
@@ -19,10 +22,13 @@ import {
   AuthSession,
   CartResponse,
   CouponItem,
+  NotificationItem,
   OrderResponse,
   MockPaymentScenario,
   ShippingAddress,
+  StockSummary,
 } from "@/lib/api-client";
+import { CheckoutPageSkeleton } from "@/components/skeletons";
 import { formatVND } from "@/lib/utils";
 
 const SHIPPING_FEE = 30000;
@@ -68,6 +74,7 @@ export default function CheckoutPage() {
 
   // ── Cart & Coupon state ────────────────────────────────────────────────────
   const [cart, setCart] = useState<CartResponse | null>(null);
+  const [stockMap, setStockMap] = useState<Record<string, StockSummary>>({});
   const [availableCoupons, setAvailableCoupons] = useState<CouponItem[]>([]);
   const [couponInput, setCouponInput] = useState("");
   const [couponLoading, setCouponLoading] = useState(false);
@@ -110,7 +117,7 @@ export default function CheckoutPage() {
 
     setCartLoading(true);
     Promise.all([fetchCart(uid), fetchAvailableCoupons()])
-      .then(([loadedCart, coupons]) => {
+      .then(async ([loadedCart, coupons]) => {
         setAvailableCoupons(coupons);
         if (!loadedCart.items || loadedCart.items.length === 0) {
           setCartError("Giỏ hàng đang trống. Vui lòng thêm sản phẩm trước.");
@@ -119,6 +126,10 @@ export default function CheckoutPage() {
           if (loadedCart.coupon?.code) {
             setCouponInput(loadedCart.coupon.code);
           }
+          const stocks = await fetchVariantsStockBatch(
+            loadedCart.items.map((i) => i.variantId)
+          );
+          setStockMap(stocks);
         }
       })
       .catch(() =>
@@ -126,6 +137,35 @@ export default function CheckoutPage() {
       )
       .finally(() => setCartLoading(false));
   }, []);
+
+  // ── Instant SignalR Saga Listener (0ms update when SignalR pushes event) ───
+  useEffect(() => {
+    if (!orderResult) return;
+
+    const handleSignalROrderEvent = (e: Event) => {
+      const detail = (e as CustomEvent<NotificationItem>).detail;
+      if (!detail) return;
+      const matchesOrder =
+        detail.orderId === orderResult.orderId ||
+        detail.orderId === orderResult.orderNumber;
+      if (!matchesOrder) return;
+
+      const lower = detail.type.toLowerCase();
+      if (lower.includes("confirmed")) {
+        setOrderResult((prev) =>
+          prev ? { ...prev, status: "CONFIRMED" } : prev
+        );
+      } else if (lower.includes("cancelled")) {
+        setOrderResult((prev) =>
+          prev ? { ...prev, status: "CANCELLED" } : prev
+        );
+      }
+    };
+
+    window.addEventListener(SIGNALR_ORDER_EVENT, handleSignalROrderEvent);
+    return () =>
+      window.removeEventListener(SIGNALR_ORDER_EVENT, handleSignalROrderEvent);
+  }, [orderResult?.orderId, orderResult?.orderNumber]);
 
   // ── Async Saga Polling (order-api.yaml: poll mỗi 2s, timeout 60s) ──────────
   useEffect(() => {
@@ -149,6 +189,27 @@ export default function CheckoutPage() {
           setOrderResult(latest);
           if (latest.status !== "PENDING") {
             clearInterval(interval);
+            // Fallback popup nếu SignalR chưa kết nối (dedupe tự động theo orderId + type)
+            if (latest.status === "CONFIRMED") {
+              emitLocalOrderNotification({
+                orderId: latest.orderId,
+                type: "order-confirmed",
+                title: "Đơn hàng đã được xác nhận",
+                message: `Đơn hàng #${latest.orderNumber} đã được xác nhận và đang chuẩn bị giao.`,
+              });
+            } else if (
+              latest.status === "CANCELLED" ||
+              latest.status === "FAILED"
+            ) {
+              emitLocalOrderNotification({
+                orderId: latest.orderId,
+                type: "order-cancelled",
+                title: "Đơn hàng đã bị hủy",
+                message: latest.cancelReason
+                  ? `Đơn hàng #${latest.orderNumber} đã bị hủy (${latest.cancelReason}).`
+                  : `Đơn hàng #${latest.orderNumber} đã bị hủy.`,
+              });
+            }
           }
         }
       } catch {
@@ -423,15 +484,13 @@ export default function CheckoutPage() {
 
   // ── Loading / Empty Cart ───────────────────────────────────────────────────
   if (cartLoading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="animate-spin h-10 w-10 border-4 border-gray-900 border-t-transparent rounded-full mx-auto" />
-          <p className="text-gray-500 text-sm">Đang tải giỏ hàng…</p>
-        </div>
-      </div>
-    );
+    return <CheckoutPageSkeleton />;
   }
+
+  const outOfStockItems = (cart?.items || []).filter((item) => {
+    const s = stockMap[item.variantId];
+    return s && (!s.inStock || s.availableQuantity < item.quantity);
+  });
 
   if (cartError) {
     return (
@@ -545,6 +604,29 @@ export default function CheckoutPage() {
         )}
 
         <form onSubmit={handleSubmit} noValidate>
+          {outOfStockItems.length > 0 && (
+            <div className="mb-6 bg-red-50 border border-red-200 rounded-2xl p-4 text-sm text-red-700 flex items-center justify-between gap-4">
+              <div>
+                <p className="font-bold">
+                  Cảnh báo hết hàng ({outOfStockItems.length} sản phẩm trong giỏ)
+                </p>
+                <p className="text-xs mt-0.5">
+                  Một số biến thể không còn đủ tồn kho:{" "}
+                  {outOfStockItems
+                    .map((i) => `${i.productName} (${i.size}/${i.color})`)
+                    .join(", ")}
+                  . Vui lòng quay lại giỏ hàng để điều chỉnh.
+                </p>
+              </div>
+              <Link
+                href="/cart"
+                className="shrink-0 px-4 py-2 bg-red-600 text-white text-xs font-semibold rounded-xl hover:bg-red-700"
+              >
+                Sửa giỏ hàng
+              </Link>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* ── LEFT: Shipping + Payment ───────────────────────────────── */}
             <div className="lg:col-span-2 space-y-6">
@@ -816,10 +898,12 @@ export default function CheckoutPage() {
                 {/* CTA */}
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || outOfStockItems.length > 0}
                   className="w-full bg-rose-600 text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-rose-700 disabled:opacity-60 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 shadow-sm"
                 >
-                  {submitting ? (
+                  {outOfStockItems.length > 0 ? (
+                    "Có sản phẩm đã hết hàng"
+                  ) : submitting ? (
                     <>
                       <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
                       Đang xử lý đơn hàng…
