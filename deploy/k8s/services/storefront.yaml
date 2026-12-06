@@ -32,6 +32,14 @@ spec:
                 configMapKeyRef:
                   name: malefashion-config
                   key: NEXT_PUBLIC_GATEWAY_URL
+            - name: INTERNAL_GATEWAY_URL
+              value: "http://malefashion-api-gateway:8080"
+            - name: INTERNAL_CATALOG_URL
+              value: "http://malefashion-catalog-service:8082"
+            - name: INTERNAL_CART_URL
+              value: "http://malefashion-cart-coupon-service:8083"
+            - name: INTERNAL_INVENTORY_URL
+              value: "http://malefashion-inventory-service:8085"
           startupProbe:
             httpGet:
               path: /

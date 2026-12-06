@@ -88,6 +88,18 @@ export interface CouponItem {
 
 // ── Environment-aware Service URLs (Browser vs SSR inside Docker/K8s) ──────────
 
+function getBrowserBase(specificUrl?: string, fallback = "http://localhost:7000"): string {
+  if (typeof window !== "undefined" && window.location.port !== "3000") {
+    return window.location.origin;
+  }
+  return (
+    specificUrl ||
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    fallback
+  );
+}
+
 function getGatewayBase(): string {
   if (typeof window === "undefined") {
     return (
@@ -97,11 +109,7 @@ function getGatewayBase(): string {
       "http://localhost:8080"
     );
   }
-  return (
-    process.env.NEXT_PUBLIC_GATEWAY_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8080"
-  );
+  return getBrowserBase(undefined, "http://localhost:8080");
 }
 
 function getCatalogBase(): string {
@@ -112,12 +120,7 @@ function getCatalogBase(): string {
       "http://localhost:8082"
     );
   }
-  return (
-    process.env.NEXT_PUBLIC_CATALOG_URL ||
-    process.env.NEXT_PUBLIC_GATEWAY_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8082"
-  );
+  return getBrowserBase(process.env.NEXT_PUBLIC_CATALOG_URL, "http://localhost:8082");
 }
 
 function getCartBase(): string {
@@ -128,12 +131,7 @@ function getCartBase(): string {
       "http://localhost:8083"
     );
   }
-  return (
-    process.env.NEXT_PUBLIC_CART_URL ||
-    process.env.NEXT_PUBLIC_GATEWAY_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8083"
-  );
+  return getBrowserBase(process.env.NEXT_PUBLIC_CART_URL, "http://localhost:8083");
 }
 
 function getInventoryBase(): string {
@@ -144,21 +142,19 @@ function getInventoryBase(): string {
       "http://localhost:8085"
     );
   }
-  return (
-    process.env.NEXT_PUBLIC_INVENTORY_URL ||
-    process.env.NEXT_PUBLIC_GATEWAY_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8085"
-  );
+  return getBrowserBase(process.env.NEXT_PUBLIC_INVENTORY_URL, "http://localhost:8085");
 }
 
 export function getNotificationBase(): string {
-  return (
-    process.env.NEXT_PUBLIC_NOTIFICATION_URL ||
-    process.env.NEXT_PUBLIC_GATEWAY_URL ||
-    process.env.NEXT_PUBLIC_API_URL ||
-    "http://localhost:8080"
-  );
+  if (typeof window === "undefined") {
+    return (
+      process.env.INTERNAL_GATEWAY_URL ||
+      process.env.NEXT_PUBLIC_NOTIFICATION_URL ||
+      process.env.NEXT_PUBLIC_GATEWAY_URL ||
+      "http://localhost:8080"
+    );
+  }
+  return getBrowserBase(process.env.NEXT_PUBLIC_NOTIFICATION_URL, "http://localhost:8080");
 }
 
 export function getNotificationHubUrl(): string {

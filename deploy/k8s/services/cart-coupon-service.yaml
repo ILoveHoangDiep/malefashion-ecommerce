@@ -20,7 +20,7 @@ spec:
       initContainers:
         - name: wait-for-infra
           image: busybox:1.36
-          command: ["sh", "-c", "until nc -z postgres 5432 && nc -z redis 6379; do echo 'Waiting for postgres/redis...'; sleep 2; done"]
+          command: ["sh", "-c", "until nc -z postgres 5432 && nc -z redis 6379 && nc -z rabbitmq 5672; do echo 'Waiting for postgres/redis/rabbitmq...'; sleep 2; done"]
       containers:
         - name: cart-coupon-service
           image: malefashion-cart-coupon-service:latest
@@ -55,6 +55,14 @@ spec:
                 configMapKeyRef:
                   name: malefashion-config
                   key: REDIS_PORT
+            - name: SPRING_RABBITMQ_HOST
+              value: "rabbitmq"
+            - name: SPRING_RABBITMQ_PORT
+              value: "5672"
+            - name: SPRING_RABBITMQ_USERNAME
+              value: "guest"
+            - name: SPRING_RABBITMQ_PASSWORD
+              value: "guest"
           startupProbe:
             httpGet:
               path: /actuator/health
