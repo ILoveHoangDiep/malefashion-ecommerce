@@ -3,6 +3,8 @@ import { ArrowRight, ShieldCheck, Truck, RefreshCw, Award } from "lucide-react";
 import { fetchCategories, fetchProducts } from "@/lib/api-client";
 import { formatVND } from "@/lib/utils";
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage({
   searchParams,
 }: {

@@ -132,6 +132,51 @@ class StorefrontCartControllerTest {
     }
 
     @Test
+    @DisplayName("POST /api/v1/cart/validate returns valid cart response")
+    void testValidateCart() throws Exception {
+        UUID userId = UUID.randomUUID();
+        CartResponse cart = CartResponse.builder()
+                .cartId(UUID.randomUUID())
+                .userId(userId)
+                .currency("VND")
+                .items(Collections.emptyList())
+                .subtotal(new MoneyDto("300000.00", "VND"))
+                .discountAmount(new MoneyDto("0.00", "VND"))
+                .totalAmount(new MoneyDto("300000.00", "VND"))
+                .build();
+
+        when(cartService.validateCart(userId)).thenReturn(CartValidateResponse.ok(cart));
+
+        mockMvc.perform(post("/api/v1/cart/validate")
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.cart.userId").value(userId.toString()));
+    }
+
+    @Test
+    @DisplayName("DELETE /api/v1/cart/coupons removes applied coupon")
+    void testRemoveCoupon() throws Exception {
+        UUID userId = UUID.randomUUID();
+        CartResponse response = CartResponse.builder()
+                .cartId(UUID.randomUUID())
+                .userId(userId)
+                .currency("VND")
+                .items(Collections.emptyList())
+                .subtotal(new MoneyDto("500000.00", "VND"))
+                .discountAmount(new MoneyDto("0.00", "VND"))
+                .totalAmount(new MoneyDto("500000.00", "VND"))
+                .build();
+
+        when(cartService.removeCoupon(userId)).thenReturn(response);
+
+        mockMvc.perform(delete("/api/v1/cart/coupons")
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.discountAmount.amount").value("0.00"));
+    }
+
+    @Test
     @DisplayName("GET /api/v1/cart/coupons returns available coupons")
     void testGetAvailableCoupons() throws Exception {
         CouponDto coupon = CouponDto.builder()

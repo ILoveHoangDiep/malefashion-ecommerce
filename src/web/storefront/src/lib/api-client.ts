@@ -86,18 +86,223 @@ export interface CouponItem {
   maxDiscountAmount?: number;
 }
 
-const GATEWAY_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080";
-const CATALOG_DIRECT = "http://localhost:8082";
-const CART_DIRECT = "http://localhost:8083";
+// ── Environment-aware Service URLs (Browser vs SSR inside Docker/K8s) ──────────
+
+function getGatewayBase(): string {
+  if (typeof window === "undefined") {
+    return (
+      process.env.INTERNAL_GATEWAY_URL ||
+      process.env.NEXT_PUBLIC_GATEWAY_URL ||
+      process.env.NEXT_PUBLIC_API_URL ||
+      "http://localhost:8080"
+    );
+  }
+  return (
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8080"
+  );
+}
+
+function getCatalogBase(): string {
+  if (typeof window === "undefined") {
+    return (
+      process.env.INTERNAL_CATALOG_URL ||
+      process.env.INTERNAL_GATEWAY_URL ||
+      "http://localhost:8082"
+    );
+  }
+  return (
+    process.env.NEXT_PUBLIC_CATALOG_URL ||
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8082"
+  );
+}
+
+function getCartBase(): string {
+  if (typeof window === "undefined") {
+    return (
+      process.env.INTERNAL_CART_URL ||
+      process.env.INTERNAL_GATEWAY_URL ||
+      "http://localhost:8083"
+    );
+  }
+  return (
+    process.env.NEXT_PUBLIC_CART_URL ||
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8083"
+  );
+}
+
+function getInventoryBase(): string {
+  if (typeof window === "undefined") {
+    return (
+      process.env.INTERNAL_INVENTORY_URL ||
+      process.env.INTERNAL_GATEWAY_URL ||
+      "http://localhost:8085"
+    );
+  }
+  return (
+    process.env.NEXT_PUBLIC_INVENTORY_URL ||
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8085"
+  );
+}
+
+export function getNotificationBase(): string {
+  return (
+    process.env.NEXT_PUBLIC_NOTIFICATION_URL ||
+    process.env.NEXT_PUBLIC_GATEWAY_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:8080"
+  );
+}
+
+export function getNotificationHubUrl(): string {
+  return `${getNotificationBase().replace(/\/$/, "")}/hubs/notification`;
+}
 
 // Fallback demo user ID
 export const DEMO_USER_ID = "9a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
+export interface AuthSession {
+  accessToken: string;
+  refreshToken?: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  role: string;
+}
+
+const AUTH_STORAGE_KEY = "malefashion_auth_session";
+
+export function getStoredAuth(): AuthSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as AuthSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const AUTH_CHANGED_EVENT = "malefashion:auth-changed";
+export const LOCAL_NOTIFICATION_EVENT = "malefashion:local-notification";
+export const SIGNALR_ORDER_EVENT = "malefashion:signalr-order-event";
+
+export function setStoredAuth(session: AuthSession | null): void {
+  if (typeof window === "undefined") return;
+  if (!session) {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY);
+  } else {
+    window.localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
+  }
+  window.dispatchEvent(new CustomEvent(AUTH_CHANGED_EVENT, { detail: session }));
+}
+
+export function getActiveUserId(): string {
+  return getStoredAuth()?.userId || DEMO_USER_ID;
+}
+
+function buildAuthHeaders(
+  userId: string,
+  extra: Record<string, string> = {}
+): Record<string, string> {
+  const session = getStoredAuth();
+  const headers: Record<string, string> = {
+    "X-User-Id": session?.userId || userId,
+    ...extra,
+  };
+  if (session?.accessToken) {
+    headers["Authorization"] = `Bearer ${session.accessToken}`;
+  }
+  if (session?.email) {
+    headers["X-User-Email"] = session.email;
+  }
+  if (session?.role) {
+    headers["X-User-Roles"] = session.role.toUpperCase();
+  }
+  return headers;
+}
+
+export function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+// ── Auth API ──────────────────────────────────────────────────────────────────
+
+export async function loginUser(
+  email: string,
+  password: string
+): Promise<AuthSession> {
+  const res = await fetch(`${getGatewayBase()}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.detail || "Đăng nhập thất bại");
+  }
+  const session: AuthSession = {
+    accessToken: data.accessToken,
+    refreshToken: data.refreshToken,
+    userId: data.userId || data.id,
+    fullName: data.fullName || email,
+    email: data.email || email,
+    role: data.role || "Customer",
+  };
+  setStoredAuth(session);
+  return session;
+}
+
+export async function registerUser(
+  fullName: string,
+  email: string,
+  password: string
+): Promise<AuthSession> {
+  const res = await fetch(`${getGatewayBase()}/api/auth/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fullName, email, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.detail || "Đăng ký tài khoản thất bại");
+  }
+  const session: AuthSession = {
+    accessToken: data.accessToken,
+    refreshToken: data.refreshToken,
+    userId: data.userId || data.id,
+    fullName: data.fullName || fullName,
+    email: data.email || email,
+    role: data.role || "Customer",
+  };
+  setStoredAuth(session);
+  return session;
+}
+
+// ── Catalog API ───────────────────────────────────────────────────────────────
+
 export async function fetchCategories(): Promise<Category[]> {
   try {
-    const res = await fetch(`${CATALOG_DIRECT}/api/v1/categories`, { cache: "no-store" });
+    const res = await fetch(`${getCatalogBase()}/api/v1/categories`, {
+      cache: "no-store",
+    });
     if (res.ok) return await res.json();
-  } catch (ignored) {}
+  } catch {
+    // fallback below
+  }
 
   return [
     { id: "1", name: "Tất cả", slug: "all" },
@@ -108,9 +313,11 @@ export async function fetchCategories(): Promise<Category[]> {
   ];
 }
 
-export async function fetchProducts(categoryId?: string): Promise<ProductSummary[]> {
+export async function fetchProducts(
+  categoryId?: string
+): Promise<ProductSummary[]> {
   try {
-    const url = new URL(`${CATALOG_DIRECT}/api/v1/products`);
+    const url = new URL(`${getCatalogBase()}/api/v1/products`);
     if (categoryId && categoryId !== "all" && categoryId !== "1") {
       url.searchParams.append("categoryId", categoryId);
     }
@@ -121,7 +328,9 @@ export async function fetchProducts(categoryId?: string): Promise<ProductSummary
         return data.content;
       }
     }
-  } catch (ignored) {}
+  } catch {
+    // fallback below
+  }
 
   // Fallback sample catalog for instant UI preview
   return [
@@ -132,7 +341,8 @@ export async function fetchProducts(categoryId?: string): Promise<ProductSummary
       categoryName: "Áo thun nam",
       minPrice: { amount: "299000.00", currency: "VND" },
       maxPrice: { amount: "329000.00", currency: "VND" },
-      primaryImageUrl: "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80",
+      primaryImageUrl:
+        "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80",
       variantCount: 4,
     },
     {
@@ -142,7 +352,8 @@ export async function fetchProducts(categoryId?: string): Promise<ProductSummary
       categoryName: "Áo sơ mi",
       minPrice: { amount: "489000.00", currency: "VND" },
       maxPrice: { amount: "520000.00", currency: "VND" },
-      primaryImageUrl: "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?w=800&auto=format&fit=crop&q=80",
+      primaryImageUrl:
+        "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?w=800&auto=format&fit=crop&q=80",
       variantCount: 6,
     },
     {
@@ -152,7 +363,8 @@ export async function fetchProducts(categoryId?: string): Promise<ProductSummary
       categoryName: "Quần âu & Chino",
       minPrice: { amount: "550000.00", currency: "VND" },
       maxPrice: { amount: "590000.00", currency: "VND" },
-      primaryImageUrl: "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=800&auto=format&fit=crop&q=80",
+      primaryImageUrl:
+        "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=800&auto=format&fit=crop&q=80",
       variantCount: 4,
     },
     {
@@ -162,23 +374,31 @@ export async function fetchProducts(categoryId?: string): Promise<ProductSummary
       categoryName: "Áo khoác",
       minPrice: { amount: "899000.00", currency: "VND" },
       maxPrice: { amount: "950000.00", currency: "VND" },
-      primaryImageUrl: "https://images.unsplash.com/photo-1576995853123-5a10305d93c0?w=800&auto=format&fit=crop&q=80",
+      primaryImageUrl:
+        "https://images.unsplash.com/photo-1576995853123-5a10305d93c0?w=800&auto=format&fit=crop&q=80",
       variantCount: 3,
     },
   ];
 }
 
-export async function fetchProductById(id: string): Promise<ProductDetail | null> {
+export async function fetchProductById(
+  id: string
+): Promise<ProductDetail | null> {
   try {
-    const res = await fetch(`${CATALOG_DIRECT}/api/v1/products/${id}`, { cache: "no-store" });
+    const res = await fetch(`${getCatalogBase()}/api/v1/products/${id}`, {
+      cache: "no-store",
+    });
     if (res.ok) return await res.json();
-  } catch (ignored) {}
+  } catch {
+    // fallback below
+  }
 
   return {
     productId: id,
     name: "Basic Premium Cotton Tee",
     slug: "basic-tee",
-    description: "Áo thun nam may từ chất liệu 100% cotton chải kỹ cao cấp, thoáng mát, thấm hút mồ hôi vượt trội cùng form dáng regular trẻ trung, thanh lịch.",
+    description:
+      "Áo thun nam may từ chất liệu 100% cotton chải kỹ cao cấp, thoáng mát, thấm hút mồ hôi vượt trội cùng form dáng regular trẻ trung, thanh lịch.",
     categoryName: "Áo thun nam",
     variants: [
       {
@@ -188,7 +408,8 @@ export async function fetchProductById(id: string): Promise<ProductDetail | null
         productName: "Basic Premium Cotton Tee",
         price: { amount: "299000.00", currency: "VND" },
         attributes: { size: "S", color: "BLACK" },
-        imageUrl: "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80",
+        imageUrl:
+          "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80",
         active: true,
       },
       {
@@ -198,7 +419,8 @@ export async function fetchProductById(id: string): Promise<ProductDetail | null
         productName: "Basic Premium Cotton Tee",
         price: { amount: "299000.00", currency: "VND" },
         attributes: { size: "M", color: "BLACK" },
-        imageUrl: "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80",
+        imageUrl:
+          "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80",
         active: true,
       },
       {
@@ -208,21 +430,28 @@ export async function fetchProductById(id: string): Promise<ProductDetail | null
         productName: "Basic Premium Cotton Tee",
         price: { amount: "299000.00", currency: "VND" },
         attributes: { size: "M", color: "WHITE" },
-        imageUrl: "https://images.unsplash.com/photo-1581655353564-df123a1eb820?w=800&auto=format&fit=crop&q=80",
+        imageUrl:
+          "https://images.unsplash.com/photo-1581655353564-df123a1eb820?w=800&auto=format&fit=crop&q=80",
         active: true,
       },
     ],
   };
 }
 
-export async function fetchCart(userId: string = DEMO_USER_ID): Promise<CartResponse> {
+// ── Cart & Coupon API ─────────────────────────────────────────────────────────
+
+export async function fetchCart(
+  userId: string = DEMO_USER_ID
+): Promise<CartResponse> {
   try {
-    const res = await fetch(`${CART_DIRECT}/api/v1/cart`, {
-      headers: { "X-User-Id": userId },
+    const res = await fetch(`${getCartBase()}/api/v1/cart`, {
+      headers: buildAuthHeaders(userId),
       cache: "no-store",
     });
     if (res.ok) return await res.json();
-  } catch (ignored) {}
+  } catch {
+    // fallback empty cart
+  }
 
   return {
     cartId: "demo-cart-id",
@@ -249,12 +478,9 @@ export async function addItemToCart(
     quantity: number;
   }
 ): Promise<CartResponse> {
-  const res = await fetch(`${CART_DIRECT}/api/v1/cart/items`, {
+  const res = await fetch(`${getCartBase()}/api/v1/cart/items`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": userId,
-    },
+    headers: buildAuthHeaders(userId, { "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
@@ -269,12 +495,9 @@ export async function updateCartItemQuantity(
   variantId: string,
   quantity: number
 ): Promise<CartResponse> {
-  const res = await fetch(`${CART_DIRECT}/api/v1/cart/items/${variantId}`, {
+  const res = await fetch(`${getCartBase()}/api/v1/cart/items/${variantId}`, {
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": userId,
-    },
+    headers: buildAuthHeaders(userId, { "Content-Type": "application/json" }),
     body: JSON.stringify({ quantity }),
   });
   if (!res.ok) throw new Error("Không thể cập nhật số lượng");
@@ -285,9 +508,9 @@ export async function removeCartItem(
   userId: string = DEMO_USER_ID,
   variantId: string
 ): Promise<CartResponse> {
-  const res = await fetch(`${CART_DIRECT}/api/v1/cart/items/${variantId}`, {
+  const res = await fetch(`${getCartBase()}/api/v1/cart/items/${variantId}`, {
     method: "DELETE",
-    headers: { "X-User-Id": userId },
+    headers: buildAuthHeaders(userId),
   });
   if (!res.ok) throw new Error("Không thể xóa sản phẩm khỏi giỏ hàng");
   return await res.json();
@@ -297,12 +520,9 @@ export async function applyCartCoupon(
   userId: string = DEMO_USER_ID,
   code: string
 ): Promise<CartResponse> {
-  const res = await fetch(`${CART_DIRECT}/api/v1/cart/coupons`, {
+  const res = await fetch(`${getCartBase()}/api/v1/cart/coupons`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": userId,
-    },
+    headers: buildAuthHeaders(userId, { "Content-Type": "application/json" }),
     body: JSON.stringify({ code }),
   });
   if (!res.ok) {
@@ -310,4 +530,314 @@ export async function applyCartCoupon(
     throw new Error(err.detail || "Mã giảm giá không hợp lệ hoặc đã hết hạn");
   }
   return await res.json();
+}
+
+export async function removeCartCoupon(
+  userId: string = DEMO_USER_ID
+): Promise<CartResponse> {
+  const res = await fetch(`${getCartBase()}/api/v1/cart/coupons`, {
+    method: "DELETE",
+    headers: buildAuthHeaders(userId),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Không thể gỡ mã giảm giá");
+  }
+  return await res.json();
+}
+
+export async function fetchAvailableCoupons(): Promise<CouponItem[]> {
+  try {
+    const res = await fetch(`${getCartBase()}/api/v1/cart/coupons`, {
+      cache: "no-store",
+    });
+    if (res.ok) return await res.json();
+  } catch {
+    // fallback seeded demo coupons
+  }
+  return [
+    {
+      id: "11111111-1111-1111-1111-111111111111",
+      code: "SUMMER10",
+      description: "Giảm 10% tối đa 50k (đơn từ 200k)",
+      discountType: "PERCENTAGE",
+      discountValue: 10,
+      minOrderAmount: 200000,
+      maxDiscountAmount: 50000,
+    },
+    {
+      id: "22222222-2222-2222-2222-222222222222",
+      code: "WELCOME20",
+      description: "Giảm 20% tối đa 100k (đơn từ 300k)",
+      discountType: "PERCENTAGE",
+      discountValue: 20,
+      minOrderAmount: 300000,
+      maxDiscountAmount: 100000,
+    },
+    {
+      id: "33333333-3333-3333-3333-333333333333",
+      code: "FREESHIP",
+      description: "Giảm 30k phí vận chuyển (đơn từ 150k)",
+      discountType: "FIXED_AMOUNT",
+      discountValue: 30000,
+      minOrderAmount: 150000,
+    },
+  ];
+}
+
+// ── Checkout & Orders API (order-api.yaml) ────────────────────────────────────
+
+export interface ShippingAddress {
+  recipientName: string;
+  phone: string;
+  addressLine: string;
+  ward: string;
+  district: string;
+  city: string;
+}
+
+export type PaymentMethod = "MOCK_CARD";
+export type MockPaymentScenario = "SUCCESS" | "FAILURE" | "TIMEOUT";
+
+export interface CheckoutRequest {
+  cartId: string;
+  couponCode?: string | null;
+  shippingAddress: ShippingAddress;
+  paymentMethod: PaymentMethod;
+  mockPaymentScenario?: MockPaymentScenario;
+}
+
+export interface OrderItemResponse {
+  variantId: string;
+  sku: string;
+  productName: string;
+  size?: string;
+  color?: string;
+  quantity: number;
+  unitPrice: Money;
+  lineTotal: Money;
+}
+
+export interface OrderResponse {
+  orderId: string;
+  orderNumber: string;
+  status: "PENDING" | "CONFIRMED" | "CANCELLED" | "FAILED" | string;
+  cancelReason?: string | null;
+  userId: string;
+  currency?: string;
+  items: OrderItemResponse[];
+  subtotal: Money;
+  discountAmount: Money;
+  shippingFee: Money;
+  totalAmount: Money;
+  shippingAddress?: ShippingAddress;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CartValidateResponse {
+  valid: boolean;
+  reason?: string;
+  cart?: CartResponse;
+}
+
+export async function validateCart(
+  userId: string = DEMO_USER_ID
+): Promise<CartValidateResponse> {
+  const res = await fetch(`${getCartBase()}/api/v1/cart/validate`, {
+    method: "POST",
+    headers: buildAuthHeaders(userId),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || "Không thể xác thực giỏ hàng");
+  }
+  return await res.json();
+}
+
+export async function checkoutOrder(
+  userId: string = DEMO_USER_ID,
+  payload: CheckoutRequest,
+  idempotencyKey: string = generateIdempotencyKey()
+): Promise<OrderResponse> {
+  const bodyPayload: CheckoutRequest = {
+    cartId: payload.cartId,
+    ...(payload.couponCode ? { couponCode: payload.couponCode } : {}),
+    shippingAddress: payload.shippingAddress,
+    paymentMethod: payload.paymentMethod,
+    ...(payload.mockPaymentScenario
+      ? { mockPaymentScenario: payload.mockPaymentScenario }
+      : {}),
+  };
+
+  const res = await fetch(`${getGatewayBase()}/api/v1/orders/checkout`, {
+    method: "POST",
+    headers: buildAuthHeaders(userId, {
+      "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
+    }),
+    body: JSON.stringify(bodyPayload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(
+      err.detail || err.message || `Đặt hàng thất bại (${res.status})`
+    );
+  }
+  return await res.json();
+}
+
+export async function fetchOrderById(
+  orderId: string,
+  userId: string = DEMO_USER_ID
+): Promise<OrderResponse> {
+  const res = await fetch(`${getGatewayBase()}/api/v1/orders/${orderId}`, {
+    headers: buildAuthHeaders(userId),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(
+      err.detail || err.message || `Không lấy được trạng thái đơn (${res.status})`
+    );
+  }
+  return await res.json();
+}
+
+// ── Inventory Public Read API (inventory-api.yaml) ────────────────────────────
+
+export interface StockSummary {
+  variantId: string;
+  sku: string;
+  availableQuantity: number;
+  inStock: boolean;
+  updatedAt?: string;
+}
+
+export interface StockBatchResponse {
+  items: StockSummary[];
+  missingIds: string[];
+}
+
+export async function fetchVariantStock(
+  variantId: string
+): Promise<StockSummary | null> {
+  try {
+    const res = await fetch(
+      `${getInventoryBase()}/api/v1/inventory/variants/${variantId}`,
+      { cache: "no-store" }
+    );
+    if (res.ok) return await res.json();
+  } catch {
+    // inventory-service unavailable in standalone frontend mode
+  }
+  return null;
+}
+
+export async function fetchVariantsStockBatch(
+  variantIds: string[]
+): Promise<Record<string, StockSummary>> {
+  const uniqueIds = Array.from(new Set(variantIds.filter(Boolean))).slice(0, 50);
+  if (uniqueIds.length === 0) return {};
+
+  try {
+    const url = new URL(`${getInventoryBase()}/api/v1/inventory/variants`);
+    url.searchParams.set("ids", uniqueIds.join(","));
+    const res = await fetch(url.toString(), { cache: "no-store" });
+    if (res.ok) {
+      const data: StockBatchResponse = await res.json();
+      const map: Record<string, StockSummary> = {};
+      for (const item of data.items || []) {
+        map[item.variantId] = item;
+      }
+      return map;
+    }
+  } catch {
+    // inventory-service unavailable in standalone preview; return empty map
+  }
+  return {};
+}
+
+// ── Realtime Notifications API (notification-service) ─────────────────────────
+
+export interface NotificationItem {
+  id: string;
+  orderId: string;
+  type: "order-confirmed" | "order-cancelled" | "order-created" | string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export function normalizeNotificationPayload(
+  raw: Record<string, unknown>
+): NotificationItem {
+  return {
+    id: String(raw.id ?? raw.Id ?? generateIdempotencyKey()),
+    orderId: String(raw.orderId ?? raw.OrderId ?? ""),
+    type: String(raw.type ?? raw.Type ?? "order-updated"),
+    title: String(raw.title ?? raw.Title ?? "Thông báo đơn hàng"),
+    message: String(raw.message ?? raw.Message ?? ""),
+    isRead: Boolean(raw.isRead ?? raw.IsRead ?? false),
+    createdAt: String(
+      raw.createdAt ?? raw.CreatedAt ?? new Date().toISOString()
+    ),
+  };
+}
+
+export async function fetchMyNotifications(): Promise<NotificationItem[]> {
+  const session = getStoredAuth();
+  if (!session?.accessToken) return [];
+
+  try {
+    const res = await fetch(`${getNotificationBase()}/api/notifications`, {
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+      },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const list = await res.json();
+      if (Array.isArray(list)) {
+        return list.map((item) =>
+          normalizeNotificationPayload(item as Record<string, unknown>)
+        );
+      }
+    }
+  } catch {
+    // ignore if notification-service is offline
+  }
+  return [];
+}
+
+export async function markNotificationAsRead(id: string): Promise<void> {
+  const session = getStoredAuth();
+  if (!session?.accessToken) return;
+
+  try {
+    await fetch(`${getNotificationBase()}/api/notifications/${id}/read`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+      },
+    });
+  } catch {
+    // ignore transient error
+  }
+}
+
+export function emitLocalOrderNotification(
+  partial: Omit<NotificationItem, "id" | "isRead" | "createdAt">
+): void {
+  if (typeof window === "undefined") return;
+  const item: NotificationItem = {
+    id: generateIdempotencyKey(),
+    isRead: false,
+    createdAt: new Date().toISOString(),
+    ...partial,
+  };
+  window.dispatchEvent(
+    new CustomEvent<NotificationItem>(LOCAL_NOTIFICATION_EVENT, { detail: item })
+  );
 }

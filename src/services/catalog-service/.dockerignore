@@ -1,6 +1,10 @@
 target/
-!target/*.jar
-.git
-.idea
+.git/
+.gitignore
+.idea/
+.vscode/
 *.iml
 *.log
+README.md
+Dockerfile
+.dockerignore

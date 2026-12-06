@@ -6,6 +6,7 @@ import com.malefashion.cartcoupon.domain.model.Cart;
 import com.malefashion.cartcoupon.domain.model.CartItem;
 import com.malefashion.cartcoupon.dto.AddToCartRequest;
 import com.malefashion.cartcoupon.dto.CartResponse;
+import com.malefashion.cartcoupon.dto.CartValidateResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -197,5 +198,32 @@ class CartServiceTest {
         assertThat(response.getCoupon()).isNull();
         assertThat(response.getDiscountAmount().getAmount()).isEqualTo("0.00");
         assertThat(response.getTotalAmount().getAmount()).isEqualTo("300000.00");
+    }
+
+    @Test
+    @DisplayName("validateCart returns valid=true when cart has items and valid coupon")
+    void testValidateCart_Valid() {
+        existingCart.setAppliedCouponCode("SUMMER10");
+        when(valueOperations.get("cart:" + userId)).thenReturn(existingCart);
+        when(couponService.validateAndCalculateDiscount(eq("SUMMER10"), any(BigDecimal.class), eq(userId)))
+                .thenReturn(new BigDecimal("30000.00"));
+
+        CartValidateResponse response = cartService.validateCart(userId);
+
+        assertThat(response.isValid()).isTrue();
+        assertThat(response.getCart()).isNotNull();
+        assertThat(response.getCart().getDiscountAmount().getAmount()).isEqualTo("30000.00");
+    }
+
+    @Test
+    @DisplayName("validateCart returns valid=false when cart is empty")
+    void testValidateCart_Empty() {
+        existingCart.getItems().clear();
+        when(valueOperations.get("cart:" + userId)).thenReturn(existingCart);
+
+        CartValidateResponse response = cartService.validateCart(userId);
+
+        assertThat(response.isValid()).isFalse();
+        assertThat(response.getReason()).contains("trống");
     }
 }

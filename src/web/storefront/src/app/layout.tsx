@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ShoppingBag, Search, User } from "lucide-react";
+import RealtimeNotificationCenter from "@/components/realtime-notification-center";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -45,23 +45,8 @@ export default function RootLayout({
               </nav>
             </div>
 
-            {/* Actions */}
-            <div className="flex items-center gap-4">
-              <button aria-label="Tìm kiếm" className="p-2 text-zinc-700 hover:text-zinc-950 transition-colors">
-                <Search className="w-5 h-5" />
-              </button>
-              <button aria-label="Tài khoản" className="p-2 text-zinc-700 hover:text-zinc-950 transition-colors">
-                <User className="w-5 h-5" />
-              </button>
-              <Link
-                href="/cart"
-                className="relative p-2 text-zinc-950 hover:opacity-80 transition-opacity"
-                aria-label="Xem giỏ hàng"
-              >
-                <ShoppingBag className="w-6 h-6" />
-                <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-rose-600 rounded-full ring-2 ring-white" />
-              </Link>
-            </div>
+            {/* Actions: Realtime SignalR Bell, Auth & Cart */}
+            <RealtimeNotificationCenter />
           </div>
         </header>
 
