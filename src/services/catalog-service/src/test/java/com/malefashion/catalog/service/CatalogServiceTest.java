@@ -4,6 +4,7 @@ import com.malefashion.catalog.domain.entity.Category;
 import com.malefashion.catalog.domain.entity.Product;
 import com.malefashion.catalog.domain.entity.Variant;
 import com.malefashion.catalog.dto.CategoryDto;
+import com.malefashion.catalog.dto.PageResponseDto;
 import com.malefashion.catalog.dto.ProductDetailDto;
 import com.malefashion.catalog.dto.ProductSummaryDto;
 import com.malefashion.catalog.dto.VariantBatchResponse;
@@ -17,7 +18,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -142,7 +142,7 @@ class CatalogServiceTest {
         when(variantRepository.findByProductId(productId))
                 .thenReturn(List.of(variant1, variant2));
 
-        Page<ProductSummaryDto> page = catalogService.getProducts(testCategory.getId(), pageable);
+        PageResponseDto<ProductSummaryDto> page = catalogService.getProducts(testCategory.getId(), pageable);
 
         assertThat(page.getTotalElements()).isEqualTo(1);
         ProductSummaryDto summary = page.getContent().get(0);

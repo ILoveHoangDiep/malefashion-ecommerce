@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.malefashion.catalog.api.error.GlobalExceptionHandler;
 import com.malefashion.catalog.dto.CategoryDto;
 import com.malefashion.catalog.dto.MoneyDto;
+import com.malefashion.catalog.dto.PageResponseDto;
 import com.malefashion.catalog.dto.ProductDetailDto;
 import com.malefashion.catalog.dto.ProductSummaryDto;
 import com.malefashion.catalog.service.CatalogService;
@@ -54,7 +55,10 @@ class StorefrontCatalogControllerTest {
                 .variantCount(4)
                 .build();
 
-        PageImpl<ProductSummaryDto> page = new PageImpl<>(List.of(summary), PageRequest.of(0, 20), 1);
+        PageResponseDto<ProductSummaryDto> page = PageResponseDto.of(
+                List.of(summary),
+                new PageImpl<>(List.of(summary), PageRequest.of(0, 20), 1)
+        );
         when(catalogService.getProducts(any(), any())).thenReturn(page);
 
         mockMvc.perform(get("/api/v1/products")
