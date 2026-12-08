@@ -1,0 +1,121 @@
+server:
+  port: ${ORDER_SERVICE_PORT:8084}
+  # Cho phép request đang xử lý hoàn tất trước khi context đóng.
+  shutdown: graceful
+
+spring:
+  application:
+    name: order-service
+
+  lifecycle:
+    # Thời gian tối đa cho từng phase shutdown (web server, listener, scheduler, datasource).
+    timeout-per-shutdown-phase: ${ORDER_SHUTDOWN_TIMEOUT:30s}
+
+  datasource:
+    # POSTGRES_HOST và POSTGRES_PASSWORD không có default: thiếu biến thì service không khởi động.
+    url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT:5432}/${ORDER_DB_NAME:order_db}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  rabbitmq:
+    # Không có default cho host/user/password: thiếu biến thì service không khởi động.
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER}
+    password: ${RABBITMQ_PASSWORD}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
+  jackson:
+    default-property-inclusion: non_null
+    deserialization:
+      fail-on-unknown-properties: false
+    serialization:
+      write-dates-as-timestamps: false
+
+  task:
+    scheduling:
+      shutdown:
+        # Chờ lượt quét hạn chờ / dọn dữ liệu đang chạy xong; lượt chưa chạy để lại cho lần khởi động sau.
+        await-termination: true
+        await-termination-period: ${ORDER_SHUTDOWN_TIMEOUT:30s}
+
+order:
+  saga:
+    timeout: ${ORDER_SAGA_TIMEOUT:PT10M}
+    compensation-timeout: ${ORDER_COMPENSATION_TIMEOUT:PT2M}
+    # Hạn chờ lần gửi commit đầu tiên; retry = gửi lại cùng eventId sau backoff × multiplier^(k-1).
+    commit-timeout: ${ORDER_COMMIT_TIMEOUT:PT1M}
+    commit-max-retries: ${ORDER_COMMIT_MAX_RETRIES:2}
+    commit-retry-backoff: ${ORDER_COMMIT_RETRY_BACKOFF:PT30S}
+    commit-retry-backoff-multiplier: ${ORDER_COMMIT_RETRY_BACKOFF_MULTIPLIER:2.0}
+    refund-max-retries: ${ORDER_REFUND_MAX_RETRIES:2}
+    refund-retry-backoff: ${ORDER_REFUND_RETRY_BACKOFF:PT1M}
+    refund-retry-backoff-multiplier: ${ORDER_REFUND_RETRY_BACKOFF_MULTIPLIER:2.0}
+  shipping-fee: ${ORDER_SHIPPING_FEE:30000.00}
+  timeout-scan-interval-ms: ${ORDER_TIMEOUT_SCAN_INTERVAL_MS:5000}
+  # Ba biến dưới đây không có default: thiếu biến thì service không khởi động.
+  internal-api-key: ${ORDER_INTERNAL_API_KEY}
+  cart-base-url: ${ORDER_CART_BASE_URL}
+  catalog-base-url: ${ORDER_CATALOG_BASE_URL}
+  mock-scenario-enabled: ${ORDER_MOCK_SCENARIO_ENABLED:false}
+  outbox:
+    publish-interval-ms: ${ORDER_OUTBOX_PUBLISH_INTERVAL_MS:500}
+    batch-size: ${ORDER_OUTBOX_BATCH_SIZE:100}
+    confirm-timeout: ${ORDER_OUTBOX_CONFIRM_TIMEOUT:PT5S}
+    publisher:
+      # Mặc định bật scheduler; test chỉ có PostgreSQL tắt để không gọi broker thật.
+      enabled: ${ORDER_OUTBOX_PUBLISHER_ENABLED:true}
+  scheduler:
+    # Mặc định bật; test chỉ có PostgreSQL tắt để không quét dữ liệu của test.
+    enabled: ${ORDER_SCHEDULER_ENABLED:true}
+    deadline-scan-interval: ${ORDER_DEADLINE_SCAN_INTERVAL:PT10S}
+    deadline-batch-size: ${ORDER_DEADLINE_BATCH_SIZE:50}
+    unconfirmed-alert-interval: ${ORDER_UNCONFIRMED_ALERT_INTERVAL:PT5M}
+    cleanup-enabled: ${ORDER_CLEANUP_ENABLED:true}
+    cleanup-interval: ${ORDER_CLEANUP_INTERVAL:PT1H}
+  retention:
+    # Chỉ xóa dòng outbox đã publish (SENT) và marker inbox đã xử lý; không xóa đơn/idempotency.
+    outbox-published: ${ORDER_RETENTION_OUTBOX_PUBLISHED:P7D}
+    processed-messages: ${ORDER_RETENTION_PROCESSED_MESSAGES:P30D}
+  messaging:
+    consumer-name: ${ORDER_MESSAGING_CONSUMER_NAME:order-service}
+    listener:
+      # Mặc định bật listener; test chỉ có PostgreSQL tắt để không consume event thật.
+      auto-startup: ${ORDER_MESSAGING_LISTENER_AUTO_STARTUP:true}
+      concurrency: ${ORDER_LISTENER_CONCURRENCY:1}
+      # Queue do deploy/rabbitmq/definitions.json tạo; service không tự khai báo topology.
+      queue: ${ORDER_SAGA_EVENTS_QUEUE:order-service.saga.events}
+    retry:
+      max-attempts: ${ORDER_MESSAGE_MAX_ATTEMPTS:3}
+      initial-interval-ms: 500
+      multiplier: 2.0
+      max-interval-ms: 5000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Chỉ health/info; không mở env, beans, heapdump... trên cổng dịch vụ.
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
