@@ -11,10 +11,15 @@ export default async function HomePage({
   searchParams: { category?: string };
 }) {
   const selectedCategory = searchParams.category || "all";
-  const [categories, products] = await Promise.all([
-    fetchCategories(),
-    fetchProducts(selectedCategory),
-  ]);
+  const categories = await fetchCategories();
+  const matchedCategory = categories.find(
+    (cat) => cat.slug === selectedCategory || cat.id === selectedCategory
+  );
+  const filterCategoryId =
+    matchedCategory && matchedCategory.slug !== "all"
+      ? matchedCategory.id
+      : undefined;
+  const products = await fetchProducts(filterCategoryId);
 
   return (
     <div>

@@ -175,12 +175,35 @@ export interface AuthSession {
 
 const AUTH_STORAGE_KEY = "malefashion_auth_session";
 
+function isJwtExpired(token?: string): boolean {
+  if (!token) return true;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const bytes = Uint8Array.from(window.atob(padded), (c) => c.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes)) as { exp?: number };
+    if (typeof payload.exp !== "number") return false;
+    return Date.now() >= (payload.exp - 30) * 1000;
+  } catch {
+    return true;
+  }
+}
+
 export function getStoredAuth(): AuthSession | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as AuthSession) : null;
+    if (!raw) return null;
+    const session = JSON.parse(raw) as AuthSession;
+    if (isJwtExpired(session?.accessToken)) {
+      window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
+    return session;
   } catch {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY);
     return null;
   }
 }
@@ -290,12 +313,59 @@ export async function registerUser(
 
 // ── Catalog API ───────────────────────────────────────────────────────────────
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveProductImageUrl(
+  url: string | null | undefined,
+  hint = ""
+): string | null {
+  if (!url) return null;
+  if (!url.startsWith("http://localhost:9000/malefashion-products/")) {
+    return url;
+  }
+  const key = `${hint} ${url}`.toLowerCase();
+  if (key.includes("oxford") || (key.includes("shirt") && !key.includes("polo") && !key.includes("t-shirt"))) {
+    return "https://images.unsplash.com/photo-1602810318383-e386cc2a3ccf?w=800&auto=format&fit=crop&q=80";
+  }
+  if (key.includes("polo")) {
+    return "https://images.unsplash.com/photo-1586363104862-3a5e2ab60d99?w=800&auto=format&fit=crop&q=80";
+  }
+  if (key.includes("hoodie") || key.includes("sweat")) {
+    return "https://images.unsplash.com/photo-1556821840-3a63f95609a7?w=800&auto=format&fit=crop&q=80";
+  }
+  if (key.includes("chino") || key.includes("trouser") || key.includes("pant") || key.includes("jogger")) {
+    return "https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=800&auto=format&fit=crop&q=80";
+  }
+  if (key.includes("jean")) {
+    return "https://images.unsplash.com/photo-1542272604-787c3835535d?w=800&auto=format&fit=crop&q=80";
+  }
+  if (key.includes("jacket") || key.includes("denim") || key.includes("coat") || key.includes("blazer")) {
+    return "https://images.unsplash.com/photo-1576995853123-5a10305d93c0?w=800&auto=format&fit=crop&q=80";
+  }
+  if (key.includes("short")) {
+    return "https://images.unsplash.com/photo-1591195853828-11db59a44f6b?w=800&auto=format&fit=crop&q=80";
+  }
+  if (key.includes("sweater") || key.includes("knit") || key.includes("cardigan")) {
+    return "https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=800&auto=format&fit=crop&q=80";
+  }
+  return "https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800&auto=format&fit=crop&q=80";
+}
+
 export async function fetchCategories(): Promise<Category[]> {
   try {
     const res = await fetch(`${getCatalogBase()}/api/v1/categories`, {
       cache: "no-store",
     });
-    if (res.ok) return await res.json();
+    if (res.ok) {
+      const list = (await res.json()) as Category[];
+      if (Array.isArray(list) && list.length > 0) {
+        const hasAll = list.some((cat) => cat.slug === "all");
+        return hasAll
+          ? list
+          : [{ id: "all", name: "Tất cả", slug: "all" }, ...list];
+      }
+    }
   } catch {
     // fallback below
   }
@@ -314,14 +384,20 @@ export async function fetchProducts(
 ): Promise<ProductSummary[]> {
   try {
     const url = new URL(`${getCatalogBase()}/api/v1/products`);
-    if (categoryId && categoryId !== "all" && categoryId !== "1") {
+    if (categoryId && UUID_PATTERN.test(categoryId)) {
       url.searchParams.append("categoryId", categoryId);
     }
     const res = await fetch(url.toString(), { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       if (data.content && Array.isArray(data.content)) {
-        return data.content;
+        return (data.content as ProductSummary[]).map((prod) => ({
+          ...prod,
+          primaryImageUrl: resolveProductImageUrl(
+            prod.primaryImageUrl,
+            prod.slug || prod.name
+          ),
+        }));
       }
     }
   } catch {
@@ -384,7 +460,19 @@ export async function fetchProductById(
     const res = await fetch(`${getCatalogBase()}/api/v1/products/${id}`, {
       cache: "no-store",
     });
-    if (res.ok) return await res.json();
+    if (res.ok) {
+      const detail = (await res.json()) as ProductDetail;
+      return {
+        ...detail,
+        variants: (detail.variants || []).map((variant) => ({
+          ...variant,
+          imageUrl: resolveProductImageUrl(
+            variant.imageUrl,
+            detail.slug || detail.name
+          ),
+        })),
+      };
+    }
   } catch {
     // fallback below
   }

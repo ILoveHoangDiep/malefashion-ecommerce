@@ -26,6 +26,12 @@ spec:
           ports:
             - containerPort: 8080
           env:
+            - name: Smtp__Host
+              value: "mailhog"
+            - name: Smtp__Port
+              value: "1025"
+            - name: Smtp__From
+              value: "noreply@malefashion.local"
             - name: ASPNETCORE_ENVIRONMENT
               valueFrom:
                 configMapKeyRef:

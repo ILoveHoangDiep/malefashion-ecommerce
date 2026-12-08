@@ -147,7 +147,13 @@ export default function RealtimeNotificationCenter() {
           ) : (
             <>
               <WifiOff className="w-3 h-3" />
-              <span>{authSession ? "Đang kết nối…" : "Realtime"}</span>
+              <span>
+                {!authSession
+                  ? "Realtime"
+                  : status === "connecting" || status === "reconnecting"
+                  ? "Đang kết nối…"
+                  : "Mất kết nối"}
+              </span>
             </>
           )}
         </button>

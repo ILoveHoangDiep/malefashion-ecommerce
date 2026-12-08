@@ -13,6 +13,7 @@ import {
   getStoredAuth,
   markNotificationAsRead,
   normalizeNotificationPayload,
+  setStoredAuth,
 } from "@/lib/api-client";
 
 export type SignalRStatus =
@@ -115,7 +116,7 @@ export function useNotifications() {
     const hubUrl = getNotificationHubUrl();
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl, {
-        accessTokenFactory: () => authSession.accessToken,
+        accessTokenFactory: () => getStoredAuth()?.accessToken ?? "",
       })
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .configureLogging(signalR.LogLevel.Warning)
@@ -135,8 +136,18 @@ export function useNotifications() {
       if (!disposed) setStatus("connected");
     });
 
-    connection.onclose(() => {
-      if (!disposed) setStatus("disconnected");
+    const isUnauthorizedError = (err: unknown): boolean => {
+      if (!err) return false;
+      const statusCode = (err as { statusCode?: number }).statusCode;
+      return statusCode === 401 || /401|unauthorized/i.test(String(err));
+    };
+
+    connection.onclose((err) => {
+      if (disposed) return;
+      setStatus("disconnected");
+      if (isUnauthorizedError(err) || !getStoredAuth()) {
+        setStoredAuth(null);
+      }
     });
 
     setStatus("connecting");
@@ -145,8 +156,12 @@ export function useNotifications() {
       .then(() => {
         if (!disposed) setStatus("connected");
       })
-      .catch(() => {
-        if (!disposed) setStatus("disconnected");
+      .catch((err) => {
+        if (disposed) return;
+        setStatus("disconnected");
+        if (isUnauthorizedError(err) || !getStoredAuth()) {
+          setStoredAuth(null);
+        }
       });
 
     return () => {

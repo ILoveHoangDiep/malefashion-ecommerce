@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.SignalR;
@@ -14,7 +15,7 @@ public class OrderEventsConsumer : BackgroundService
 {
     private readonly IConfiguration _configuration;
     private readonly IHubContext<NotificationHub> _hubContext;
-    private readonly IServiceScopeFactory _serviceScopeFactory; 
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly ILogger<OrderEventsConsumer> _logger;
 
     private IConnection? _connection;
@@ -27,7 +28,11 @@ public class OrderEventsConsumer : BackgroundService
         "order-created"
     };
 
-    public OrderEventsConsumer(IConfiguration configuration, IHubContext<NotificationHub> hubContext, IServiceScopeFactory serviceScopeFactory, ILogger<OrderEventsConsumer> logger)
+    public OrderEventsConsumer(
+        IConfiguration configuration,
+        IHubContext<NotificationHub> hubContext,
+        IServiceScopeFactory serviceScopeFactory,
+        ILogger<OrderEventsConsumer> logger)
     {
         _configuration = configuration;
         _hubContext = hubContext;
@@ -35,16 +40,9 @@ public class OrderEventsConsumer : BackgroundService
         _logger = logger;
     }
 
-    /*
-        Ứng dụng khởi động
-    → thử kết nối và đăng ký consumer
-    → nếu thành công: giữ service chạy, chờ ứng dụng tắt
-    → nếu thất bại: ghi log, dọn tài nguyên, đợi 5 giây, thử lại
-    → khi ứng dụng tắt: kết thúc vòng lặp
-    */
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while(!stoppingToken.IsCancellationRequested)
+        while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
@@ -66,17 +64,7 @@ public class OrderEventsConsumer : BackgroundService
         }
     }
 
-    /*
-        Kết nối RabbitMQ
-    → khai báo exchange
-    → tạo queue cho từng event
-    → bind queue bằng routing key
-    → đăng ký consumer
-    → nhận message và gọi ProcessEventAsync
-    → ACK nếu thành công, NACK nếu lỗi
-    */
     private void InitializeRabbitMQ()
-
     {
         var factory = new ConnectionFactory
         {
@@ -84,8 +72,8 @@ public class OrderEventsConsumer : BackgroundService
             Port = int.Parse(_configuration["RabbitMQ:Port"] ?? "5672"),
             UserName = _configuration["RabbitMQ:Username"] ?? "guest",
             Password = _configuration["RabbitMQ:Password"] ?? "guest",
-            DispatchConsumersAsync = true, // bat xu li callback dong bo
-            AutomaticRecoveryEnabled = true // tu dong ket noi lai khi bi mat ket noi
+            DispatchConsumersAsync = true,
+            AutomaticRecoveryEnabled = true
         };
 
         _connection = factory.CreateConnection();
@@ -102,9 +90,9 @@ public class OrderEventsConsumer : BackgroundService
         {
             _channel.QueueDeclare(
                 queue: eventName,
-                durable: true, // luu tru queue khi server bi restart
-                exclusive: false, // chi cho phep 1 connection truy cap vao queue - false
-                autoDelete: false // xoa queue khi khong con connection nao truy cap vao - false
+                durable: true,
+                exclusive: false,
+                autoDelete: false
             );
 
             _channel.QueueBind(
@@ -116,7 +104,7 @@ public class OrderEventsConsumer : BackgroundService
             _channel.QueueBind(
                 queue: eventName,
                 exchange: exchangeName,
-                routingKey: eventName.Replace("-", ".") // order-cancelled hoac order.cancelled deu duoc
+                routingKey: eventName.Replace("-", ".")
             );
 
             var consumer = new AsyncEventingBasicConsumer(_channel);
@@ -136,29 +124,18 @@ public class OrderEventsConsumer : BackgroundService
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Error processing event [{EventName}]: {Payload}", currentEvent, rawJson);
-                    _channel.BasicNack(deliveryTag: ea.DeliveryTag, multiple: false, requeue: true);
+                    _channel.BasicNack(deliveryTag: ea.DeliveryTag, multiple: false, requeue: !ea.Redelivered);
                 }
             };
 
             _channel.BasicConsume(
                 queue: eventName,
-                autoAck: false, // tu dong gui ack/nack - false
+                autoAck: false,
                 consumer: consumer
             );
         }
-
-        
     }
 
-    /*
-        JSON từ RabbitMQ
-    → OrderEventDto
-    → kiểm tra UserId
-    → tạo nội dung và Notification
-    → lưu database
-    → gửi SignalR
-    → ghi log
-    */
     private async Task ProcessEventAsync(string eventType, string rawJson)
     {
         var options = new JsonSerializerOptions
@@ -166,12 +143,18 @@ public class OrderEventsConsumer : BackgroundService
             PropertyNameCaseInsensitive = true
         };
 
-        var payload = JsonSerializer.Deserialize<OrderEventDto>(rawJson, options)
+        using var doc = JsonDocument.Parse(rawJson);
+        var payloadJson = doc.RootElement.TryGetProperty("payload", out var nestedPayload)
+                          && nestedPayload.ValueKind == JsonValueKind.Object
+            ? nestedPayload.GetRawText()
+            : rawJson;
+
+        var payload = JsonSerializer.Deserialize<OrderEventDto>(payloadJson, options)
                     ?? throw new InvalidOperationException("Invalid event JSON payload.");
 
-        if(string.IsNullOrEmpty(payload.UserId))
+        if (string.IsNullOrWhiteSpace(payload.UserId))
         {
-           throw new InvalidOperationException("UserId is missing in the event payload.");
+            throw new InvalidOperationException("UserId is missing in the event payload.");
         }
 
         var (title, message) = BuildNotificationContent(eventType, payload);
@@ -188,24 +171,25 @@ public class OrderEventsConsumer : BackgroundService
 
         using (var scope = _serviceScopeFactory.CreateScope())
         {
-            var dbContext =
-                scope.ServiceProvider.GetRequiredService<NotificationDbContext>();
-
+            var dbContext = scope.ServiceProvider.GetRequiredService<NotificationDbContext>();
             dbContext.Notifications.Add(notification);
             await dbContext.SaveChangesAsync();
         }
 
-        await _hubContext.Clients.User(notification.UserId) // realtime
-        .SendAsync("ReceiveNotification", new
-        {
-            notification.Id,
-            notification.OrderId,
-            notification.Type,
-            notification.Title,
-            notification.Message,
-            notification.IsRead,
-            notification.CreatedAt
-        });
+        await _hubContext.Clients.User(notification.UserId)
+            .SendAsync("ReceiveNotification", new
+            {
+                notification.Id,
+                notification.OrderId,
+                notification.Type,
+                notification.Title,
+                notification.Message,
+                notification.IsRead,
+                notification.CreatedAt
+            });
+
+        await SendEmailAsync(payload, title, message);
+
         _logger.LogInformation(
             "Saved notification {NotificationId} and pushed via SignalR to User {UserId}",
             notification.Id,
@@ -213,42 +197,98 @@ public class OrderEventsConsumer : BackgroundService
         );
     }
 
+    private async Task SendEmailAsync(OrderEventDto data, string title, string message)
+    {
+        var smtpHost = _configuration["Smtp:Host"];
+        if (string.IsNullOrWhiteSpace(smtpHost) || string.IsNullOrWhiteSpace(data.UserEmail))
+        {
+            return;
+        }
+
+        var smtpPort = int.TryParse(_configuration["Smtp:Port"], out var parsedPort) ? parsedPort : 1025;
+        var fromAddress = _configuration["Smtp:From"] ?? "noreply@malefashion.local";
+        var greeting = string.IsNullOrWhiteSpace(data.CustomerName) ? "Quý khách" : data.CustomerName;
+        var amountText = FormatAmount(data.TotalAmount);
+
+        var bodyBuilder = new StringBuilder();
+        bodyBuilder.AppendLine($"Xin chào {greeting},");
+        bodyBuilder.AppendLine();
+        bodyBuilder.AppendLine(message);
+        if (!string.IsNullOrWhiteSpace(amountText))
+        {
+            bodyBuilder.AppendLine($"Tổng thanh toán: {amountText}");
+        }
+        bodyBuilder.AppendLine();
+        bodyBuilder.AppendLine("Trân trọng,");
+        bodyBuilder.AppendLine("MaleFashion Store");
+
+        try
+        {
+            using var client = new SmtpClient(smtpHost, smtpPort)
+            {
+                EnableSsl = false,
+                DeliveryMethod = SmtpDeliveryMethod.Network
+            };
+            using var mail = new MailMessage(fromAddress, data.UserEmail, $"[MaleFashion] {title}", bodyBuilder.ToString())
+            {
+                IsBodyHtml = false,
+                SubjectEncoding = Encoding.UTF8,
+                BodyEncoding = Encoding.UTF8
+            };
+            await client.SendMailAsync(mail);
+            _logger.LogInformation("Sent email [{Title}] to {Email}", title, data.UserEmail);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to send SMTP email to {Email} via {Host}:{Port}", data.UserEmail, smtpHost, smtpPort);
+        }
+    }
+
+    private static string? FormatAmount(JsonElement? totalAmount)
+    {
+        if (totalAmount is not JsonElement el) return null;
+        if (el.ValueKind == JsonValueKind.Object && el.TryGetProperty("amount", out var amt))
+        {
+            var currency = el.TryGetProperty("currency", out var cur) ? cur.GetString() : "VND";
+            return $"{amt} {currency}";
+        }
+        if (el.ValueKind == JsonValueKind.Number || el.ValueKind == JsonValueKind.String)
+        {
+            return el.ToString();
+        }
+        return null;
+    }
+
     private static (string title, string message) BuildNotificationContent(string eventType, OrderEventDto data)
     {
+        var orderRef = string.IsNullOrWhiteSpace(data.OrderNumber) ? data.OrderId : data.OrderNumber;
         return eventType switch
         {
             "order-confirmed" => (
                 "Đơn hàng đã được xác nhận",
-                $"Đơn hàng #{data.OrderId} đã được xác nhận và đang chuẩn bị giao."
+                $"Đơn hàng #{orderRef} đã được xác nhận và đang chuẩn bị giao."
             ),
             "order-cancelled" => (
                 "Đơn hàng đã bị hủy",
                 string.IsNullOrEmpty(data.Reason)
-                ? $"Đơn hàng #{data.OrderId} của bạn đã bị hủy."
-                : $"Đơn hàng #{data.OrderId} của bạn đã bị hủy. Lý do: {data.Reason}"
+                    ? $"Đơn hàng #{orderRef} của bạn đã bị hủy."
+                    : $"Đơn hàng #{orderRef} của bạn đã bị hủy. Lý do: {data.Reason}"
             ),
             "order-created" => (
                 "Đặt hàng thành công",
-                $"Đơn hàng #{data.OrderId} của bạn đã được tiếp nhận và đang chờ xác nhận."
+                $"Đơn hàng #{orderRef} của bạn đã được tiếp nhận và đang chờ xác nhận."
             ),
             _ => (
                 "Cập nhật đơn hàng",
-                $"Đơn hàng #{data.OrderId} có cập nhật trạng thái mới."
+                $"Đơn hàng #{orderRef} có cập nhật trạng thái mới."
             )
         };
     }
 
     private void CleanupRabbitMq()
     {
-        try
-        {
-            _channel?.Close();
-        } catch {};
-
-        try
-        {
-            _connection?.Close();
-        } catch {};
+        try { _channel?.Close(); } catch { }
+        try { _connection?.Close(); } catch { }
     }
 
     public override void Dispose()

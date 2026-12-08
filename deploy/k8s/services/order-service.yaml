@@ -28,6 +28,8 @@ spec:
           ports:
             - containerPort: 8084
           env:
+            - name: ORDER_MOCK_SCENARIO_ENABLED
+              value: "true"
             - name: JAVA_TOOL_OPTIONS
               valueFrom:
                 configMapKeyRef:

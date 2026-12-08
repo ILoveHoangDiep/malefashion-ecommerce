@@ -70,7 +70,7 @@ builder.Services.AddReverseProxy()
                     headers.Add("X-User-Id", userId);
                 }
 
-                var role = user.FindFirstValue(ClaimTypes.Role) ?? "CUSTOMER";
+                var role = (user.FindFirstValue(ClaimTypes.Role) ?? "CUSTOMER").Trim().ToUpperInvariant();
                 headers.Add("X-User-Role", role);
                 headers.Add("X-User-Roles", role);
 

@@ -39,6 +39,12 @@ spec:
             - name: rabbitmq-definitions
               mountPath: /etc/rabbitmq/conf.d/20-definitions.conf
               subPath: 20-definitions.conf
+          startupProbe:
+            tcpSocket:
+              port: 5672
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            failureThreshold: 30
           readinessProbe:
             tcpSocket:
               port: 5672
