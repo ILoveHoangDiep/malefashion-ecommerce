@@ -5,14 +5,15 @@
 # =============================================================================
 set -euo pipefail
 
-MINIO_CONTAINER="${MINIO_CONTAINER:-minio}"
+MINIO_CONTAINER="${MINIO_CONTAINER:-malefashion-minio}"
 MINIO_ALIAS="local"
 MINIO_ROOT_USER="${MINIO_ROOT_USER:-minioadmin}"
-MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-minioadmin}"
-MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://minio:9000}"
+MINIO_ROOT_PASSWORD="${MINIO_ROOT_PASSWORD:-minioadminpassword}"
+MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://localhost:9000}"
 
 BUCKETS=(
   "catalog-images"
+  "malefashion-products"
   "malefashion-media"
 )
 

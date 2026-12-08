@@ -11,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,7 +57,7 @@ public class CatalogService {
             value = "products",
             key = "#pageable.pageNumber + '-' + #pageable.pageSize + '-' + (#categoryId != null ? #categoryId.toString() : 'all')"
     )
-    public Page<ProductSummaryDto> getProducts(UUID categoryId, Pageable pageable) {
+    public PageResponseDto<ProductSummaryDto> getProducts(UUID categoryId, Pageable pageable) {
         Page<Product> page = (categoryId != null)
                 ? productRepository.findByCategoryId(categoryId, pageable)
                 : productRepository.findAll(pageable);
@@ -67,7 +66,7 @@ public class CatalogService {
                 .map(this::mapToProductSummaryDto)
                 .toList();
 
-        return new PageImpl<>(dtos, pageable, page.getTotalElements());
+        return PageResponseDto.of(dtos, page);
     }
 
     @Cacheable(value = "product", key = "#id.toString()")

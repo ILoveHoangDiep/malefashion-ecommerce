@@ -55,7 +55,7 @@ class CartServiceTest {
         userId = UUID.randomUUID();
         variantId = UUID.randomUUID();
 
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        lenient().when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
         CartItem item = CartItem.builder()
                 .variantId(variantId)
