@@ -1,0 +1,118 @@
+name: MaleFashion CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dotnet-build:
+    name: .NET 8 (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: api-gateway
+            project: src/gateways/api-gateway/api-gateway.csproj
+          - service: identity-service
+            project: src/services/identity-service/identity-service.csproj
+          - service: notification-service
+            project: src/services/notification-service/notification-service.csproj
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore & Build
+        run: |
+          dotnet restore "${{ matrix.project }}"
+          dotnet build "${{ matrix.project }}" --configuration Release --no-restore
+
+  java-build:
+    name: Java ${{ matrix.java-version }} (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: catalog-service
+            dir: src/services/catalog-service
+            java-version: '17'
+          - service: cart-coupon-service
+            dir: src/services/cart-coupon-service
+            java-version: '17'
+          - service: inventory-service
+            dir: src/services/inventory-service
+            java-version: '21'
+          - service: order-service
+            dir: src/services/order-service
+            java-version: '21'
+          - service: payment-service
+            dir: src/services/payment-service
+            java-version: '21'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup JDK ${{ matrix.java-version }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java-version }}
+          cache: maven
+
+      - name: Maven Package (skip tests)
+        working-directory: ${{ matrix.dir }}
+        run: mvn -B -DskipTests package
+
+  storefront-build:
+    name: Storefront (Next.js / Node 20)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/web/storefront
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: src/web/storefront/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Next.js production bundle
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_PUBLIC_API_URL: http://localhost:7000
+          NEXT_PUBLIC_GATEWAY_URL: http://localhost:7000
+        run: npm run build
+
+  infra-validate:
+    name: Validate Docker Compose & K8s Manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Docker Compose syntax
+        run: docker compose -f deploy/docker-compose/docker-compose.full.yml config -q
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+
+      - name: Validate Kubernetes manifests
+        run: kubeconform -summary -ignore-missing-schemas deploy/k8s
