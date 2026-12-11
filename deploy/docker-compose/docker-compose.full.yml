@@ -62,6 +62,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: postgrespassword
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
     depends_on:
       postgres:
         condition: service_healthy
@@ -91,6 +95,7 @@ services:
       ORDER_INTERNAL_API_KEY: malefashion-internal-api-key-2026
       ORDER_CART_BASE_URL: http://malefashion-cart-coupon-service:8083
       ORDER_CATALOG_BASE_URL: http://malefashion-catalog-service:8082
+      ORDER_MOCK_SCENARIO_ENABLED: "true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -119,6 +124,10 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: guest
       SPRING_RABBITMQ_PASSWORD: guest
+      INVENTORY_SEED_ENABLED: "true"
+      INVENTORY_SEED_PATH: /seed/variants.json
+    volumes:
+      - ../../contracts/seed/variants.json:/seed/variants.json:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -145,6 +154,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: guest
       SPRING_RABBITMQ_PASSWORD: guest
+      PAYMENT_MOCK_HONOR_SCENARIO: "true"
     depends_on:
       postgres:
         condition: service_healthy
