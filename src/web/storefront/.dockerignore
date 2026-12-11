@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+.git/
+.gitignore
+.idea/
+.vscode/
+*.log
+.env*.local
+README.md
+Dockerfile
+.dockerignore

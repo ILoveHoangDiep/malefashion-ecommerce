@@ -1,0 +1,113 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: malefashion-notification-service
+  labels:
+    app: malefashion-notification-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: malefashion-notification-service
+  template:
+    metadata:
+      labels:
+        app: malefashion-notification-service
+    spec:
+      enableServiceLinks: false
+      initContainers:
+        - name: wait-for-infra
+          image: busybox:1.36
+          command: ["sh", "-c", "until nc -z postgres 5432 && nc -z rabbitmq 5672; do echo 'Waiting for postgres/rabbitmq...'; sleep 2; done"]
+      containers:
+        - name: notification-service
+          image: malefashion-notification-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: Smtp__Host
+              value: "mailhog"
+            - name: Smtp__Port
+              value: "1025"
+            - name: Smtp__From
+              value: "noreply@malefashion.local"
+            - name: ASPNETCORE_ENVIRONMENT
+              valueFrom:
+                configMapKeyRef:
+                  name: malefashion-config
+                  key: ASPNETCORE_ENVIRONMENT
+            - name: ASPNETCORE_URLS
+              valueFrom:
+                configMapKeyRef:
+                  name: malefashion-config
+                  key: ASPNETCORE_URLS
+            - name: ConnectionStrings__DefaultConnection
+              valueFrom:
+                secretKeyRef:
+                  name: malefashion-secrets
+                  key: NOTIFICATION_DB_CONNECTION
+            - name: RabbitMQ__Host
+              valueFrom:
+                configMapKeyRef:
+                  name: malefashion-config
+                  key: RABBITMQ_HOST
+            - name: RabbitMQ__Port
+              valueFrom:
+                configMapKeyRef:
+                  name: malefashion-config
+                  key: RABBITMQ_PORT
+            - name: RabbitMQ__Username
+              valueFrom:
+                secretKeyRef:
+                  name: malefashion-secrets
+                  key: RABBITMQ_USER
+            - name: RabbitMQ__Password
+              valueFrom:
+                secretKeyRef:
+                  name: malefashion-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: JwtSettings__Secret
+              valueFrom:
+                secretKeyRef:
+                  name: malefashion-secrets
+                  key: JWT_SECRET
+            - name: JwtSettings__Issuer
+              valueFrom:
+                configMapKeyRef:
+                  name: malefashion-config
+                  key: JWT_ISSUER
+            - name: JwtSettings__Audience
+              valueFrom:
+                configMapKeyRef:
+                  name: malefashion-config
+                  key: JWT_AUDIENCE
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 15
+            timeoutSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: malefashion-notification-service
+spec:
+  selector:
+    app: malefashion-notification-service
+  ports:
+    - port: 8080
+      targetPort: 8080
