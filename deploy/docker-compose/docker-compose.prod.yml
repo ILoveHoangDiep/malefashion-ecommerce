@@ -1,0 +1,30 @@
+services:
+  identity-service:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-identity-service:${IMAGE_TAG:-latest}
+
+  catalog-service:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-catalog-service:${IMAGE_TAG:-latest}
+
+  cart-coupon-service:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-cart-coupon-service:${IMAGE_TAG:-latest}
+
+  order-service:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-order-service:${IMAGE_TAG:-latest}
+
+  inventory-service:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-inventory-service:${IMAGE_TAG:-latest}
+
+  payment-service:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-payment-service:${IMAGE_TAG:-latest}
+
+  notification-service:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-notification-service:${IMAGE_TAG:-latest}
+
+  api-gateway:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-api-gateway:${IMAGE_TAG:-latest}
+
+  storefront:
+    image: ${GHCR_PREFIX:-ghcr.io/ilovehoangdiep}/malefashion-storefront:${IMAGE_TAG:-latest}
+    environment:
+      NEXT_PUBLIC_API_URL: ${PUBLIC_BASE_URL:-http://localhost:7000}
+      NEXT_PUBLIC_GATEWAY_URL: ${PUBLIC_BASE_URL:-http://localhost:7000}

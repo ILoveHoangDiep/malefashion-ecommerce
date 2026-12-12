@@ -1,0 +1,178 @@
+name: MaleFashion CD
+
+on:
+  workflow_run:
+    workflows: ["MaleFashion CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_tag:
+        description: "De trong de build ban moi; nhap tag cu (vd: sha-be5364c) de rollback ngay"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  prepare:
+    name: Prepare Release Metadata
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    outputs:
+      ghcr_prefix: ${{ steps.meta.outputs.ghcr_prefix }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      target_sha: ${{ steps.meta.outputs.target_sha }}
+      skip_build: ${{ steps.meta.outputs.skip_build }}
+    steps:
+      - name: Compute release tags
+        id: meta
+        env:
+          OWNER: ${{ github.repository_owner }}
+          ROLLBACK_TAG: ${{ inputs.rollback_tag }}
+          TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          OWNER_LOWER="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          echo "ghcr_prefix=ghcr.io/${OWNER_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+          if [ -n "$ROLLBACK_TAG" ]; then
+            echo "image_tag=${ROLLBACK_TAG}" >> "$GITHUB_OUTPUT"
+            echo "skip_build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "image_tag=sha-${TARGET_SHA:0:7}" >> "$GITHUB_OUTPUT"
+            echo "skip_build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-push:
+    name: Build & Push (${{ matrix.service }})
+    needs: prepare
+    if: needs.prepare.outputs.skip_build != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      max-parallel: 3
+      matrix:
+        include:
+          - service: api-gateway
+            context: src/gateways/api-gateway
+          - service: identity-service
+            context: src/services/identity-service
+          - service: notification-service
+            context: src/services/notification-service
+          - service: catalog-service
+            context: src/services/catalog-service
+          - service: cart-coupon-service
+            context: src/services/cart-coupon-service
+          - service: order-service
+            context: src/services/order-service
+          - service: inventory-service
+            context: src/services/inventory-service
+          - service: payment-service
+            context: src/services/payment-service
+          - service: storefront
+            context: src/web/storefront
+    steps:
+      - name: Checkout target commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.target_sha }}
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
+          push: true
+          tags: |
+            ${{ needs.prepare.outputs.ghcr_prefix }}/malefashion-${{ matrix.service }}:${{ needs.prepare.outputs.image_tag }}
+            ${{ needs.prepare.outputs.ghcr_prefix }}/malefashion-${{ matrix.service }}:latest
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ secrets.PUBLIC_BASE_URL }}
+            NEXT_PUBLIC_GATEWAY_URL=${{ secrets.PUBLIC_BASE_URL }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: Deploy to Production VM
+    needs: [prepare, build-and-push]
+    if: always() && needs.prepare.result == 'success' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          PUBLIC_BASE_URL: ${{ secrets.PUBLIC_BASE_URL }}
+        run: |
+          for var in VM_HOST VM_USER VM_SSH_KEY PUBLIC_BASE_URL; do
+            if [ -z "${!var}" ]; then
+              echo "::error::Thieu GitHub Secret bat buoc: ${var}"
+              exit 1
+            fi
+          done
+
+      - name: Configure SSH key
+        env:
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Pull GHCR images and restart services on VM
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_PREFIX: ${{ needs.prepare.outputs.ghcr_prefix }}
+          IMAGE_TAG: ${{ needs.prepare.outputs.image_tag }}
+          TARGET_SHA: ${{ needs.prepare.outputs.target_sha }}
+          PUBLIC_BASE_URL: ${{ secrets.PUBLIC_BASE_URL }}
+        run: |
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "docker login ghcr.io -u '${GHCR_USER}' --password-stdin"
+
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${VM_USER}@${VM_HOST}" \
+            "GHCR_PREFIX='${GHCR_PREFIX}' IMAGE_TAG='${IMAGE_TAG}' TARGET_SHA='${TARGET_SHA}' PUBLIC_BASE_URL='${PUBLIC_BASE_URL}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+
+          cd ~/malefashion-ecommerce
+          git fetch origin main
+          git checkout main
+          git reset --hard "${TARGET_SHA}"
+
+          export GHCR_PREFIX IMAGE_TAG PUBLIC_BASE_URL
+          COMPOSE_FILES="-f deploy/docker-compose/docker-compose.infra.yml -f deploy/docker-compose/docker-compose.full.yml -f deploy/docker-compose/docker-compose.prod.yml"
+
+          docker compose ${COMPOSE_FILES} pull
+          docker compose ${COMPOSE_FILES} up -d --no-build --remove-orphans
+          docker image prune -f
+
+          echo "=== Container status ==="
+          docker ps --format "table {{.Names}}\t{{.Status}}"
+
+          echo "=== Health check ==="
+          sleep 5
+          curl -fsS --max-time 15 "${PUBLIC_BASE_URL}" > /dev/null
+          echo "Deploy ${IMAGE_TAG} thanh cong!"
+          REMOTE
