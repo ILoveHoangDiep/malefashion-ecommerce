@@ -124,7 +124,7 @@ services:
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: guest
       SPRING_RABBITMQ_PASSWORD: guest
-      INVENTORY_SEED_ENABLED: "true"
+      INVENTORY_SEED_ENABLED: "${INVENTORY_SEED_ENABLED:-false}"
       INVENTORY_SEED_PATH: /seed/variants.json
     volumes:
       - ../../contracts/seed/variants.json:/seed/variants.json:ro
